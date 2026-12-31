@@ -25,3 +25,12 @@ rest. Finite predictions with zero or negative power count toward thrust and pow
 Efficiency requires positive measured and predicted power. The operating-point comparison
 uses a fixed motor and battery. Each model and the UIUC table solve for static conditions
 and for J = 0.3 at their own equilibrium RPM. See [Validation](../docs/reference/validation.md).
+
+## Generic blade against UIUC measurements
+
+```bash
+PYTHONPATH=. python validation/generic_uiuc.py   # downloads to validation/.cache, prints the table
+```
+
+`generic_uiuc.py` compares `generic_blade` with the two-bladed propellers of the database that
+are not APC's.

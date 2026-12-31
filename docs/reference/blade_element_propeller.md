@@ -135,6 +135,26 @@ about as accurate as APC's own performance tables: some 10% mean error per
 propeller in thrust and power, less than the tables' in thrust. See
 [Validation](validation.md).
 
+## Generic Blade
+
+`generic_blade` gives a typical blade for a propeller of which only the diameter,
+the pitch and the number of blades are known:
+
+```python
+from pythrust.propeller import BladeElementPropeller, generic_blade
+
+propeller = BladeElementPropeller(generic_blade(diameter_m=0.254, pitch_m=0.127))
+```
+
+Its pitch is the same all along the blade and its section is CLARK-Y with NeuralFoil
+polars. The chord is the mean of the three blades measured by Moreira et al. [3]. A
+pitch is that of the blade's flat lower side, so the chord line, which the blade
+angles are for, is 2.1 degrees steeper on CLARK-Y.
+
+Prefer the propeller's own table or geometry: a generic blade is typically
+15% off in thrust and 12% in power, and much further below 5 inches. See
+[Validation](validation.md#generic-blade).
+
 ## Airfoil Polars
 
 An `AirfoilPolar` tabulates an airfoil's lift and drag coefficients against
@@ -209,6 +229,8 @@ model:
 | `blade_angle_rad` | rad | Blade angle from the plane of rotation at each station |
 | `sections` | - | `BladeSection`, `AirfoilPolar` or `BlendedPolar` at each station |
 
+Its property `pitch_m` is the pitch of the blade angle at 75% of the radius.
+
 `BladeSection` holds QPROP's airfoil parameters, listed with their symbols in
 [Section lift and drag](#section-lift-and-drag); `AirfoilPolar` and
 `BlendedPolar` are [tabulated polars](#airfoil-polars).
@@ -236,6 +258,21 @@ thrust_n, torque_nm = propeller.thrust_torque(rho=1.225, airspeed_mps=10.0, rpm=
 | `diameter_m` | Twice the tip radius |
 | `max_advance_ratio` | Advance ratio at which the section at 75% radius has zero lift, an estimate of zero thrust |
 | `thrust_torque(rho, airspeed_mps, rpm)` | Thrust in N and torque in N m, negative for a windmilling blade; zero at zero RPM, NaN where a station has no solution |
+
+For many operating points of one propeller, as in a sweep or a mission, make a
+table of it first:
+
+```python
+from pythrust.propeller import TablePropeller
+
+table = TablePropeller.from_blade_elements(propeller)
+```
+
+The table has 20 speeds up to a tip Mach number of 0.7, where the polars' data
+ends, and 21 advance ratios from zero to `max_advance_ratio`. Thrust and power
+interpolated in it are within 3.1% of the blade elements' own and within 0.5% on
+average, over six generic propellers of 5 to 20 inches. It takes about a second. `rho`,
+1.225 kg/m³ unless given, sets the Reynolds numbers.
 
 ## Theory
 
@@ -425,3 +462,7 @@ The tests compare PyThrust with QPROP 1.22 run on the same input files:
 2. **QPROP User Guide**, version 1.21  
    Mark Drela, MIT Aero & Astro, July 2007  
    [Text Link](https://web.mit.edu/drela/Public/web/qprop/qprop_doc.txt)
+
+3. **Wind Tunnel Investigation of Transient Propeller Loads for Non-Axial Inflow Conditions**  
+   C. Moreira, N. Herzog, C. Breitsamter, Aerospace 11(4), 274, 2024, CC BY 4.0  
+   [doi:10.3390/aerospace11040274](https://doi.org/10.3390/aerospace11040274)

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import TYPE_CHECKING, Tuple, Union
+
+import numpy as np
 
 if TYPE_CHECKING:
     from .polar import AirfoilPolar, BlendedPolar
@@ -64,3 +67,10 @@ class BladeGeometry:
             raise ValueError("station radii must increase from root to tip")
         if self.radius_m < self.r_m[-1]:
             raise ValueError("the tip radius must not be less than the last station radius")
+
+    @property
+    def pitch_m(self) -> float:
+        """Pitch of the blade angle at three quarters of the radius."""
+        r_m = 0.75 * self.radius_m
+        angle = float(np.interp(r_m, self.r_m, self.blade_angle_rad))
+        return 2.0 * math.pi * r_m * math.tan(angle)

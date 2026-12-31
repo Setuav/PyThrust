@@ -93,6 +93,21 @@ Mean absolute error against the operating point from the UIUC table, over the 49
 The motor holds the RPM within 0.3%, so the power error shows in the current and the thrust error
 in the thrust, each somewhat smaller than in the coefficients.
 
+## Generic Blade
+
+[`generic_blade`](blade_element_propeller.md#generic-blade) knows only a propeller's diameter
+and pitch. Against the two-bladed propellers of the UIUC database that are not APC's, over the
+measured points of the highest speed, the error of a propeller is:
+
+| Diameter | Propellers | Thrust: median | 90th percentile | bias | Power: median | 90th percentile | bias |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| up to 5 in | 24 | 39% | 60% | -39% | 29% | 50% | -26% |
+| 7 in and larger | 125 | 15% | 30% | 0% | 12% | 33% | -6% |
+
+The database has none between 5 and 7 inches. Folding and variable-pitch propellers are
+left out, and those of three and four blades were not compared. The bias is the median of the
+propellers' signed errors.
+
 ## Range
 
 The measurements cover APC propellers of 7 to 21 inches, mostly below 8000 RPM.
@@ -104,6 +119,7 @@ separate validation.
 ```bash
 PYTHONPATH=. python validation/apc_uiuc.py   # downloads into validation/.cache
 PYTHONPATH=. python validation/report.py     # tables, and the figures on this page
+PYTHONPATH=. python validation/generic_uiuc.py   # the table of the generic blade
 ```
 
 The data is downloaded from UIUC and APC on the first run and not kept in the repository.
