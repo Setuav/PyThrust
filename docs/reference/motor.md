@@ -45,9 +45,9 @@ constant.
 
 With the second-order terms at their defaults ($K_Q = K_V$, $I_{01} = I_{02} = 0$,
 $R_2 = 0$, $\tau = 0$) this is the first-order model [1]: constant resistance and
-constant no-load current. A motor from a datasheet uses the first-order model,
-because the datasheet gives only $K_v$, $R_0$ and $I_{00}$, the last measured at a
-stated voltage.
+constant no-load current. A datasheet gives only $K_v$, $R_0$ and $I_{00}$, the last
+measured at a stated voltage; [`MotorSpec.from_datasheet`](#datasheet-values) adds
+typical second-order terms.
 
 | Symbol | `MotorSpec` field |
 |---|---|
@@ -72,6 +72,9 @@ stated voltage.
 | `no_load_current_linear` | A·s | Optional linear speed term of the no-load current |
 | `no_load_current_quadratic` | A·s² | Optional quadratic speed term of the no-load current |
 | `resistance_quadratic` | ohm/A² | Optional current-dependent winding resistance |
+
+`MotorSpec.from_datasheet(kv_rpm_per_v, resistance_ohm, no_load_current_a, current_max_a)`
+builds a motor with typical second-order terms; see [Datasheet Values](#datasheet-values).
 
 Use `get_no_load_current(rpm)` and `get_winding_resistance(current_a)` when evaluating speed-dependent or current-dependent motor behavior.
 
@@ -109,12 +112,12 @@ With the same propeller and motor files, `PropulsionSolver` and a
 
 ## Datasheet Values
 
-Write the motor constants into a `MotorSpec`:
+`MotorSpec.from_datasheet` builds a motor of which only the datasheet is known:
 
 ```python
 from pythrust.motor import MotorSpec
 
-motor = MotorSpec(
+motor = MotorSpec.from_datasheet(
     kv_rpm_per_v=860.0,       # Kv
     resistance_ohm=0.0258,    # winding resistance Rm
     no_load_current_a=1.3,    # no-load current Io
@@ -122,10 +125,31 @@ motor = MotorSpec(
 )
 ```
 
-Datasheets give the no-load current at a stated voltage, usually 10 V. The
-first-order model treats it as constant. For a motor without a published
-current limit, pass `current_max_a=math.inf`; the solver then never reports
-`current_limit`.
+Resistance and no-load current are measured without load. Under load, motors draw
+about a tenth more power than these values give, and turn slower. The method
+adds the two second-order terms that bench tests of 57 motors show on average:
+
+| Term | Value | 90 % interval |
+|---|---|---|
+| $K_Q / K_V$, with $K_t$ left at the datasheet's $30 / (\pi K_v)$ | 1.11 | 1.10 to 1.13 |
+| $R_2$ | $0.76 \, R_0 / I_{\text{max}}^2$ | 0.57 to 0.97 |
+
+So the resistance is 76 % higher at the motor's largest current. The terms are
+averages that hold the losses the datasheet leaves out, among them the loss of a
+typical speed controller. Leave the controller's resistance out of the
+`SystemSpec`; wires still belong there.
+
+With the same propeller, the thrust at full throttle is off by 7 % on average,
+against 33 % too much with the datasheet values alone. [Validation](validation.md#motors)
+gives the errors and the motors tested. If you have measured second-order
+values of your motor, write them into a `MotorSpec` instead.
+
+`MotorSpec(...)` with the datasheet values gives the first-order model.
+
+Datasheets give the no-load current at a stated voltage, usually 10 V. Both ways
+treat it as constant. For a motor without a published current limit, pass
+`current_max_a=math.inf`; the solver then never reports `current_limit`, and
+$R_2$ is zero.
 
 ## References
 

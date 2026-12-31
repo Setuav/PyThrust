@@ -1,7 +1,7 @@
 # Validation
 
-Accuracy of PyThrust's propeller models against wind-tunnel data. The data is downloaded, not
-kept in the repository.
+Accuracy of PyThrust's propeller and motor models against measurements. The data is downloaded,
+not kept in the repository.
 
 ## APC propellers against UIUC measurements
 
@@ -25,6 +25,16 @@ rest. Finite predictions with zero or negative power count toward thrust and pow
 Efficiency requires positive measured and predicted power. The operating-point comparison
 uses a fixed motor and battery. Each model and the UIUC table solve for static conditions
 and for J = 0.3 at their own equilibrium RPM. See [Validation](../docs/reference/validation.md).
+
+## Motors known by their datasheet
+
+```bash
+PYTHONPATH=. python validation/motor_bench.py   # downloads to validation/.cache/motors, prints tables
+```
+
+`motor_bench.py` finds the two second-order terms of `MotorSpec.from_datasheet` from T-Motor's
+bench tables of the motors in `motors.csv` and from wind-tunnel measurements of four KDE motors,
+and prints their error. `motors.csv` holds the datasheet values and the page of each motor.
 
 ## Generic blade against UIUC measurements
 

@@ -114,12 +114,51 @@ The measurements cover APC propellers of 7 to 21 inches, mostly below 8000 RPM.
 These tests establish accuracy at the measured speeds. High tip Mach numbers require
 separate validation.
 
+## Motors
+
+`MotorSpec.from_datasheet` adds two second-order terms to the datasheet values.
+They were fitted to, and tested on, two sources:
+
+- T-Motor's published bench tables of 53 motors, 47 g to 871 g and 160 to 2600 RPM/V:
+  voltage, battery current, RPM and torque from 40 % to 100 % throttle, with the loss of
+  the speed controller included;
+- wind-tunnel measurements of four KDE motors [1], with the power measured
+  between the speed controller and the motor.
+
+The throttle in a bench table is the command to the speed controller. It is not the
+fraction of time the battery is connected, which small motors show clearly: at 40 %
+throttle they turn faster than 40 % of the voltage allows. So two quantities that do
+not depend on it are compared: the electrical power at the measured RPM and torque, and
+the voltage at full throttle.
+
+Mean absolute error over the motors. Each group is predicted with the terms found from the
+other three groups:
+
+| Motors | Number | Power, datasheet values | Power, `from_datasheet` | Voltage, datasheet values | Voltage, `from_datasheet` |
+|---|---:|---:|---:|---:|---:|
+| T-Motor AT2308 to AT2826 | 17 | 13.0% | 6.3% | 16.6% | 3.6% |
+| T-Motor AT3520 to AT8020 | 23 | 10.6% | 4.0% | 11.2% | 6.7% |
+| T-Motor MN | 13 | 12.5% | 8.3% | 15.7% | 3.4% |
+| KDE | 4 | 13.5% | 5.3% | | |
+| All | 57 | 11.9% | 5.7% | 14.0% | 4.9% |
+
+Solved at full throttle with the propeller of the bench table, thrust is 32.8% too high on
+average with the datasheet values, and 0.7% too high with `from_datasheet`, with a mean
+absolute error of 6.8%.
+
+The terms are averages: the power of the worst motor is off by 26%. All motors are outrunners
+of two manufacturers; inrunners and small racing motors above 2600 RPM/V were not tested.
+
+[1] F. Saemi, A. Whitson, M. Benedict, "Heat Transfer Models and Measurements of Brushless DC Motors for Small UASs", Aerospace 11(5),
+401, 2024, <https://doi.org/10.3390/aerospace11050401>.
+
 ## Reproducing
 
 ```bash
 PYTHONPATH=. python validation/apc_uiuc.py   # downloads into validation/.cache
 PYTHONPATH=. python validation/report.py     # tables, and the figures on this page
+PYTHONPATH=. python validation/motor_bench.py   # the motor tables
 PYTHONPATH=. python validation/generic_uiuc.py   # the table of the generic blade
 ```
 
-The data is downloaded from UIUC and APC on the first run and not kept in the repository.
+The data is downloaded from UIUC, APC, T-Motor and Figshare on the first run and not kept in the repository.
