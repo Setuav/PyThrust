@@ -16,7 +16,9 @@ sharing one battery network.
 | $I$ | Motor winding current |
 | $I_0$ | No-load current |
 | $R_m$ | Motor winding resistance |
-| $R_{\text{system}}$ | Lumped system resistance |
+| $R_{\text{system}}$ | Resistance of the ESC and of the wires from it to the motor |
+| $R_{\text{supply}}$ | Resistance of the wires from the battery to the ESC |
+| $\delta$ | Throttle, from 0 to 1 |
 | $V_{\text{back}}$ | Motor back-EMF voltage |
 | $V_m$ | Motor terminal voltage |
 | $V_{\text{pack}}$ | Battery pack voltage |
@@ -25,21 +27,38 @@ sharing one battery network.
 
 ## System Resistance and Power Chain
 
-The voltage drops across ESC MOSFETs, battery internal resistance, cables, and connectors are modeled as a lumped transmission system resistance ($R_{\text{system}}$):
+The ESC applies the battery voltage for the fraction $\delta$ of the time. Its MOSFETs
+and the wires to the motor, together $R_{\text{system}}$, carry the motor current $I$. The
+wires from the battery, $R_{\text{supply}}$, carry the battery current, which is $\delta I$
+on average:
 
 $$
-V_m = \text{throttle} \times V_{\text{pack}} - I R_{\text{system}}
+V_m = \delta \left(V_{\text{pack}} - \delta I R_{\text{supply}}\right) - I R_{\text{system}}
 $$
 
 The overall electrical power drawn from the battery pack is:
 
 $$
-P_{\text{battery}} = \frac{V_m I + I^2 R_{\text{system}}}{\eta_{\text{discharge}}}
+P_{\text{battery}} = \frac{V_m I + I^2 R_{\text{system}} + (\delta I)^2 R_{\text{supply}}}{\eta_{\text{discharge}}}
 $$
 
+`wire_resistance_ohm(length_m, area_m2)` gives the resistance of a copper wire at 20 °C, or
+at another `temperature_c`. The current flows from the battery to the ESC and back, so count
+the length twice:
+
+```python
+from pythrust.propulsion import SystemSpec, wire_resistance_ohm
+
+system = SystemSpec(
+    resistance_ohm=0.004,
+    supply_resistance_ohm=wire_resistance_ohm(length_m=2 * 0.6, area_m2=3.3e-6),
+    max_current_a=60.0,
+)
+```
+
 For `RateMapBattery`, the equivalent-circuit terminal voltage already captures
-the cell-level voltage sag from the battery curves. `R_system` should still be
-used for wiring, ESC, connector, or other losses outside the battery model.
+the cell-level voltage sag from the battery curves. The two resistances are for the
+wiring, ESC, connector, or other losses outside the battery model.
 
 ## Equilibrium RPM
 
@@ -47,7 +66,7 @@ The throttle command defines the average voltage available from the battery:
 
 $$
 V_{\text{applied}} =
-\text{throttle} \cdot V_{\text{pack}}
+\delta \left(V_{\text{pack}} - \delta I R_{\text{supply}}\right)
 $$
 
 For `FixedVoltageBattery`, `V_pack` is the configured pack voltage. For
@@ -118,7 +137,7 @@ dynamic battery models such as `RateMapBattery`.
 
 | Class | Purpose |
 |---|---|
-| `SystemSpec` | Lumped resistance of the ESC, wires and connectors, and the ESC's optional motor-side current limit |
+| `SystemSpec` | Resistances of the ESC and the wires, on the motor's and on the battery's side, and the ESC's optional motor-side current limit |
 | `OperatingPoint` | Solved RPM, thrust, torque, motor/battery current, voltage, efficiency, and feasibility state |
 
 ### Solver Configuration
@@ -129,8 +148,8 @@ The numerical behavior of the root finder is controlled by `SolverConfig`:
 |---|---|---:|---|
 | `rpm_min` | `float` | `100.0` | Lower bound limit for RPM |
 | `rpm_max_margin` | `float` | `1.1` | Safety scaling factor applied to the upper RPM estimate |
-| `eps_rpm` | `float` | `1e-8` | Convergence tolerance for shaft speed |
-| `eps_v` | `float` | `1e-8` | Voltage residual tolerance |
+| `eps_rpm` | `float` | `1e-8` | Convergence tolerance for shaft speed, RPM |
+| `eps_v` | `float` | `1e-8` | Largest voltage residual of a solved point, V |
 | `max_iter` | `int` | `100` | Maximum root-finder iterations |
 
 ### Result Fields
@@ -166,8 +185,9 @@ An operating point is marked as infeasible when one of these checks fails:
 | Reason | Meaning |
 |---|---|
 | `throttle<=0` | No positive throttle command |
+| `throttle>1` | The throttle is the fraction of time the ESC connects the battery, so it cannot exceed 1 |
 | `no_bracket` | The RPM search interval does not contain a valid voltage-balance root |
-| `no_convergence` | The root finder did not converge |
+| `no_convergence` | The root finder did not converge, or the voltages differ by more than `eps_v` where it did, as at a step of a propeller model |
 | `current_limit` | `motor_current_a` exceeds `current_max_a` |
 | `esc_current_limit` | `motor_current_a` exceeds the `SystemSpec`'s `max_current_a` |
 | `battery_current_limit` | Rate-map battery current exceeds the configured cell current limit |
@@ -199,6 +219,7 @@ bus.voltage_v, bus.current_a, bus.thrust_n, bus.units, bus.network.packs
 
 A unit at zero throttle draws no current. The point is infeasible when a unit
 exceeds its motor or ESC current limit, a pack leaves its operating limits, a unit
-has no operating point (its reason is prefixed with `unit_<index>_`), or the
+has no operating point (its reason is prefixed with `unit_<index>_`), the bus and
+network voltages differ by more than `eps_v` (`no_convergence`), or the
 network cannot supply the units' current at any voltage they run at
 (`bus_overload`). An infeasible point need not balance the network.

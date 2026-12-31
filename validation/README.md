@@ -35,3 +35,12 @@ PYTHONPATH=. python validation/motor_bench.py   # downloads to validation/.cache
 `motor_bench.py` finds the two second-order terms of `MotorSpec.from_datasheet` from T-Motor's
 bench tables of the motors in `motors.csv` and from wind-tunnel measurements of four KDE motors,
 and prints their error. `motors.csv` holds the datasheet values and the page of each motor.
+
+## Generic blade against UIUC measurements
+
+```bash
+PYTHONPATH=. python validation/generic_uiuc.py   # downloads to validation/.cache, prints the table
+```
+
+`generic_uiuc.py` compares `generic_blade` with the two-bladed propellers of the database that
+are not APC's.

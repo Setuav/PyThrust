@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import math
+import sys
 
 from scipy.optimize import root_scalar
 
@@ -68,7 +69,8 @@ class PropulsionSolver:
         throttle: float,
         battery_state: BatteryState | None = None,
     ) -> OperatingPoint:
-        if throttle <= 0.0:
+        # The throttle is the fraction of time that the battery is connected to the motor.
+        if throttle <= 0.0 or throttle > 1.0:
             return OperatingPoint(
                 rpm=0.0,
                 advance_ratio=0.0,
@@ -82,7 +84,7 @@ class PropulsionSolver:
                 motor_current_a=0.0,
                 motor_voltage_v=0.0,
                 is_feasible=False,
-                infeasible_reason="throttle<=0",
+                infeasible_reason="throttle<=0" if throttle <= 0.0 else "throttle>1",
                 battery_voltage_v=self._battery_voltage(battery, 0.0, battery_state),
                 battery_current_a=0.0,
                 battery_c_rate=0.0,
@@ -104,7 +106,8 @@ class PropulsionSolver:
             v_motor = v_back + current_a * motor.get_winding_resistance(current_a)
             battery_current_for_voltage_a = throttle * current_a
             battery_voltage_v = self._battery_voltage(battery, battery_current_for_voltage_a, battery_state)
-            v_applied = throttle * battery_voltage_v
+            supply_drop_v = battery_current_for_voltage_a * system.supply_resistance_ohm
+            v_applied = throttle * (battery_voltage_v - supply_drop_v)
             return v_motor + current_a * system.resistance_ohm - v_applied
 
         rpm_min = max(self.config.rpm_min, 1.0)
@@ -139,11 +142,12 @@ class PropulsionSolver:
             bracket=[rpm_min, rpm_max],
             method="brentq",
             xtol=self.config.eps_rpm,
-            rtol=self.config.eps_rpm,
+            rtol=4.0 * sys.float_info.epsilon,
             maxiter=self.config.max_iter,
         )
 
-        if not result.converged:
+        # A propeller model with a step can change the sign of g without a balance.
+        if not result.converged or abs(g(result.root)) > self.config.eps_v:
             return self._build_infeasible_point(
                 motor,
                 battery,
@@ -237,6 +241,7 @@ class PropulsionSolver:
             current_a=current_a,
             motor_power_w=motor_power_w,
             system=system,
+            throttle=throttle,
         )
         battery_current_for_voltage_a = throttle * current_a
         battery_point = self._battery_point(battery, battery_current_for_voltage_a, battery_state)
@@ -411,8 +416,10 @@ class PropulsionSolver:
         current_a: float,
         motor_power_w: float,
         system: SystemSpec,
+        throttle: float,
     ) -> float:
         power_w = motor_power_w + (current_a**2) * system.resistance_ohm
+        power_w += (throttle * current_a) ** 2 * system.supply_resistance_ohm
         if isinstance(battery, FixedVoltageBattery):
             return power_w / max(1e-6, battery.discharge_efficiency)
         return power_w
