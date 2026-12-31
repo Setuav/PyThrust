@@ -1,4 +1,7 @@
 import math
+
+import pytest
+
 from pythrust.battery import FixedVoltageBattery
 from pythrust.motor import MotorSpec
 from pythrust.propulsion.models.operating_point import OperatingPoint
@@ -122,3 +125,38 @@ def test_operating_point():
     assert op_default.battery_current_a == 0.0
     assert op_default.battery_c_rate == 0.0
     assert op_default.battery_efficiency == 1.0
+
+
+def test_datasheet_motor_keeps_the_datasheet_values_at_no_load():
+    motor = MotorSpec.from_datasheet(
+        kv_rpm_per_v=860.0, resistance_ohm=0.0258, no_load_current_a=1.3, current_max_a=65.0
+    )
+
+    assert motor.kv_rpm_per_v * motor.torque_constant_kv_ratio == pytest.approx(860.0)
+    assert motor.torque_constant_kv_ratio == 1.11
+    assert motor.get_winding_resistance(0.0) == 0.0258
+    assert motor.get_winding_resistance(65.0) == pytest.approx(1.76 * 0.0258)
+    assert motor.no_load_current_a == 1.3
+    assert motor.current_max_a == 65.0
+
+
+def test_datasheet_motor_gives_a_bench_test_better_than_the_first_order_model():
+    # T-Motor's bench table of the AT3520 KV720 at full throttle.
+    voltage_v, current_a, rpm, torque_nm = 17.62, 58.9, 9211.0, 0.845
+    datasheet = dict(kv_rpm_per_v=720.0, resistance_ohm=0.02, no_load_current_a=1.6, current_max_a=70.0)
+    errors = []
+    for motor in (MotorSpec(**datasheet), MotorSpec.from_datasheet(**datasheet)):
+        kt = 30.0 / (math.pi * motor.kv_rpm_per_v * motor.torque_constant_kv_ratio)
+        current = torque_nm / kt + motor.no_load_current_a
+        voltage = rpm / motor.kv_rpm_per_v + current * motor.get_winding_resistance(current)
+        errors.append((abs(voltage / voltage_v - 1), abs(voltage * current / (voltage_v * current_a) - 1)))
+
+    (voltage_first, power_first), (voltage_second, power_second) = errors
+    assert voltage_second < 0.5 * voltage_first
+    assert power_second < 0.5 * power_first
+
+
+def test_datasheet_motor_without_a_current_limit_has_a_constant_resistance():
+    assert MotorSpec.from_datasheet(860.0, 0.0258, 1.3, math.inf).resistance_quadratic == 0.0
+    with pytest.raises(ValueError, match="current_max_a"):
+        MotorSpec.from_datasheet(860.0, 0.0258, 1.3, 0.0)
