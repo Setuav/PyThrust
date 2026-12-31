@@ -43,14 +43,14 @@ Mean absolute error per propeller, the 49 test propellers (efficiency in percent
 
 The calibration set selected `n_crit=5` (11.72% mean error across the four coefficients,
 versus 11.83% at 7). The default remains 7. On the 49 test propellers at this setting,
-the default and Mach tables cover the same 735 static and 4,611 forward points.
-Mean coefficient errors are 11.84% and 11.97%, respectively. At the operating points below,
-cruise thrust error falls from 8.05% to 7.90% with the Mach table.
+the default and Mach tables cover the same 735 static and 4,612 forward points.
+The mean of the four coefficient errors is 11.85% for the default and 11.99% for the
+Mach table. At the operating points below, cruise thrust errors are 8.56% and 8.49%.
 
-Both tables at 7 predict slightly negative power at one additional forward point
-(APC 9×7.5 SF, 5610 RPM, advance ratio 0.975). The validation script excludes
-predictions with non-positive power from the coefficient and efficiency averages.
-The table at 5 covers all 4,612 forward points.
+Both tables at 7 predict negative power for the APC 9×7.5 SF at 5610 RPM and
+$J = 0.975$, where UIUC measured positive power. This point contributes to both
+coefficient errors. Efficiency $\eta = J C_T/C_P$ requires positive measured and
+predicted power, leaving 4,611 efficiency comparisons at 7 and 4,612 at 5.
 
 ## By family
 
@@ -72,17 +72,21 @@ model underpredicts it by 21.7% and the APC table by 13.0%.
 
 ## Operating points
 
-With a fixed-voltage battery and a motor whose no-load speed is 1.25 times the propeller's median
-static test RPM, at full throttle, static and at an advance ratio of 0.3, the measured table being
-the truth (49 test propellers, mean absolute error):
+For each propeller we use an 11.1 V battery at full throttle and set the motor's no-load speed
+to 1.25 times the median static test RPM. We solve the UIUC table and each model at zero
+airspeed and at $J = 0.3$. For cruise we update airspeed using $V = 0.3 D \, \mathrm{RPM}/60$
+until the solved advance ratio is within $10^{-10}$ of 0.3. Each solution uses its own
+diameter and equilibrium RPM, so the airspeeds can differ.
+
+Mean absolute error against the operating point from the UIUC table, over the 49 test propellers:
 
 | Model | Static current | Static thrust | Cruise current | Cruise thrust |
 |---|---:|---:|---:|---:|
-| Generic section | 8.9% | 7.9% | 10.4% | 11.1% |
-| NeuralFoil, `n_crit` 5 | 13.0% | 7.9% | 8.2% | 9.0% |
-| NeuralFoil, `n_crit` 7 | 11.2% | 7.5% | 7.3% | 8.0% |
-| Mach table, `n_crit` 7 | 11.3% | 7.7% | 7.5% | 7.9% |
-| APC table | 11.0% | 12.3% | 6.7% | 12.6% |
+| Generic section | 8.9% | 7.9% | 10.7% | 12.2% |
+| NeuralFoil, `n_crit` 5 | 13.0% | 7.9% | 7.5% | 9.1% |
+| NeuralFoil, `n_crit` 7 | 11.2% | 7.5% | 7.1% | 8.6% |
+| Mach table, `n_crit` 7 | 11.3% | 7.7% | 7.2% | 8.5% |
+| APC table | 11.0% | 12.3% | 6.3% | 12.6% |
 
 ![Operating points](../images/validation/operating_points.png)
 

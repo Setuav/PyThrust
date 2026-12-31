@@ -158,7 +158,7 @@ def figure_operating_points(test, models, names, chosen):
         ax.set_title(f"{case.capitalize()} {q}: signed error")
         ax.set_ylabel("%")
         ax.grid(alpha=0.3, axis="y")
-    fig.suptitle("Operating point with a fixed motor and battery, against the measured table", fontsize=13)
+    fig.suptitle("Full throttle against the measured table, static (J = 0) and cruise (J = 0.3)", fontsize=13)
     fig.tight_layout()
     fig.savefig(FIGURES / "operating_points.png", dpi=100)
 
