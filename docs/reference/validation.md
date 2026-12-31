@@ -45,7 +45,7 @@ The calibration set selected `n_crit=5` (11.72% mean error across the four coeff
 versus 11.83% at 7). The default remains 7. On the 49 test propellers at this setting,
 the default and Mach tables cover the same 735 static and 4,612 forward points.
 The mean of the four coefficient errors is 11.85% for the default and 11.99% for the
-Mach table. At the operating points below, cruise thrust errors are 8.56% and 8.49%.
+Mach table. At the operating points below, cruise thrust errors are 7.94% and 8.00%.
 
 Both tables at 7 predict negative power for the APC 9×7.5 SF at 5610 RPM and
 $J = 0.975$, where UIUC measured positive power. This point contributes to both
@@ -82,11 +82,11 @@ Mean absolute error against the operating point from the UIUC table, over the 49
 
 | Model | Static current | Static thrust | Cruise current | Cruise thrust |
 |---|---:|---:|---:|---:|
-| Generic section | 8.9% | 7.9% | 10.7% | 12.2% |
-| NeuralFoil, `n_crit` 5 | 13.0% | 7.9% | 7.5% | 9.1% |
-| NeuralFoil, `n_crit` 7 | 11.2% | 7.5% | 7.1% | 8.6% |
-| Mach table, `n_crit` 7 | 11.3% | 7.7% | 7.2% | 8.5% |
-| APC table | 11.0% | 12.3% | 6.3% | 12.6% |
+| Generic section | 8.9% | 7.9% | 9.4% | 9.8% |
+| NeuralFoil, `n_crit` 5 | 13.0% | 7.9% | 7.8% | 8.0% |
+| NeuralFoil, `n_crit` 7 | 11.2% | 7.5% | 7.4% | 7.9% |
+| Mach table, `n_crit` 7 | 11.3% | 7.7% | 7.5% | 8.0% |
+| APC table | 11.0% | 12.3% | 6.5% | 11.6% |
 
 ![Operating points](../images/validation/operating_points.png)
 
