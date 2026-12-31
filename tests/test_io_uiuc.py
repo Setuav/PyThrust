@@ -136,6 +136,47 @@ def test_performance_from_static_data_only():
     assert table.get_coefficients(2508.0, 0.0) == pytest.approx((0.0914, 0.0374))
 
 
+def _run(tmp_path, rpm, *rows):
+    path = tmp_path / f"prop_10x5_{len(list(tmp_path.iterdir())):04d}rb_{rpm}.txt"
+    path.write_text("J CT CP eta\n" + "".join(f"{j} {ct} {cp} 0.5\n" for j, ct, cp in rows))
+    return path
+
+
+def test_performance_joins_the_two_runs_of_one_speed(tmp_path):
+    """UIUC measures one speed in a run at low and a run at high advance ratio."""
+    low = _run(tmp_path, 4000, (0.1, 0.09, 0.04), (0.3, 0.07, 0.03))
+    high = _run(tmp_path, 4020, (0.3, 0.068, 0.029), (0.6, 0.03, 0.02))
+    table = read_uiuc_performance(DIAMETER, forward=[low, high])
+
+    for rpm in (4000.0, 4010.0, 4020.0):
+        assert table.get_coefficients(rpm, 0.1) == pytest.approx((0.09, 0.04))
+        assert table.get_coefficients(rpm, 0.6) == pytest.approx((0.03, 0.02))
+    # Where both measured, each band keeps its own values.
+    assert table.get_coefficients(4000.0, 0.3) == pytest.approx((0.07, 0.03))
+    assert table.get_coefficients(4020.0, 0.3) == pytest.approx((0.068, 0.029))
+
+
+def test_performance_joins_two_runs_at_the_same_rpm(tmp_path):
+    low = _run(tmp_path, 4000, (0.1, 0.09, 0.04), (0.3, 0.07, 0.03))
+    high = _run(tmp_path, 4000, (0.4, 0.05, 0.025), (0.6, 0.03, 0.02))
+    table = read_uiuc_performance(DIAMETER, forward=[low, high])
+
+    assert [point.j for point in table.data_by_rpm[4000.0]] == [0.1, 0.3, 0.4, 0.6]
+
+
+def test_performance_does_not_continue_a_run_past_its_zero_thrust(tmp_path):
+    windmilling = _run(tmp_path, 4000, (0.1, 0.09, 0.04), (0.5, -0.01, 0.01))
+    faster = _run(tmp_path, 6000, (0.1, 0.10, 0.04), (0.6, 0.02, 0.01))
+    table = read_uiuc_performance(DIAMETER, forward=[windmilling, faster])
+
+    assert table.data_by_rpm[4000.0][-1].j == 0.5
+
+
+def test_performance_rejects_a_forward_file_without_rows(tmp_path):
+    with pytest.raises(ValueError, match="no measurements"):
+        read_uiuc_performance(DIAMETER, forward=[_run(tmp_path, 4000)])
+
+
 def test_performance_needs_the_rpm_in_a_forward_file_name(tmp_path):
     path = tmp_path / "apce_10x5_forward.txt"
     path.write_text(FORWARD.read_text())
