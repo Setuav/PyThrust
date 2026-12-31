@@ -448,8 +448,11 @@ resistance are the sums over its packs:
 
 $$
 V_{oc,s} = \sum_{k \in s} N_{s,k} V_{oc,k}(x_k), \qquad
-R_s = \sum_{k \in s} \frac{N_{s,k}}{N_{p,k}} R_k(x_k)
+R_s = \sum_{k \in s} \left(\frac{N_{s,k}}{N_{p,k}} R_k(x_k) + R_{\text{lead},k}\right)
 $$
+
+$R_{\text{lead},k}$ is the resistance of the pack's own wires, 0 unless given. The terminals
+of the network are behind them.
 
 The strings share the terminal voltage, so the network is again a Thevenin
 source:
@@ -476,6 +479,24 @@ run = network.integrate_power_to_soc(state, power_w=400.0, final_soc=0.2)
 `integrate_power_to_soc` drains every pack with its own share of the current
 and stops when the first pack reaches `final_soc`, a pack reaches its cut-off
 voltage or current limit, or the network can no longer deliver the power.
+
+### Battery wires
+
+The wires of a pack carry its whole current, also when several speed controllers or a 4-in-1
+controller share them. `lead_resistance_ohm` has their resistance, there and back, for each
+pack in `BatteryNetwork.packs` order:
+
+```python
+from pythrust.battery import BatteryNetwork
+from pythrust.propulsion import wire_resistance_ohm
+
+lead_ohm = wire_resistance_ohm(length_m=2 * 0.3, area_m2=3.3e-6)
+network = BatteryNetwork(((pack,),), lead_resistance_ohm=(lead_ohm,))
+```
+
+The packs give `NetworkPoint.power_w` and, on top of it, `lead_loss_w`. The wires that only
+one controller has are the `supply_resistance_ohm` of its
+[`SystemSpec`](propulsion_solver.md).
 
 ## Feature Summary
 

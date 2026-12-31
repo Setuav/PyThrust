@@ -83,6 +83,38 @@ def test_unequal_parallel_packs_stop_when_the_first_reaches_the_final_soc():
     assert run.delivered_energy_wh > 0.0
 
 
+def test_the_leads_of_a_pack_take_the_power_its_current_gives():
+    pack = _pack()
+    lead_ohm = 0.01
+    network = BatteryNetwork(((pack,),), lead_resistance_ohm=(lead_ohm,))
+    state = network.full_state()
+
+    point = network.state_at_current(state, 20.0)
+    assert math.isclose(point.packs[0].terminal_voltage_v - point.terminal_voltage_v, 20.0 * lead_ohm)
+    assert math.isclose(point.packs[0].power_w, point.power_w + point.lead_loss_w)
+
+    # What the leads lose comes from the pack, which is empty sooner.
+    run = network.integrate_power_to_soc(state, 200.0, 0.2)
+    bare = BatteryNetwork.single(pack).integrate_power_to_soc(state, 200.0, 0.2)
+    assert run.time_s[-1] < bare.time_s[-1]
+
+
+def test_a_pack_with_longer_leads_gives_less_of_the_current():
+    network = BatteryNetwork(((_pack(),), (_pack(),)), lead_resistance_ohm=(0.0, 0.05))
+    near, far = network.state_at_current(network.full_state(), 30.0).packs
+    assert math.isclose(near.current_a + far.current_a, 30.0)
+    # The packs share the current by the resistance from their cells to the terminals.
+    pack_ohm = _pack().resistance(0.0) * 4
+    assert math.isclose(near.current_a / far.current_a, (pack_ohm + 0.05) / pack_ohm)
+
+
+def test_network_rejects_leads_that_are_not_one_for_each_pack():
+    with pytest.raises(ValueError, match="1 lead resistances for 2 packs"):
+        BatteryNetwork(((_pack(),), (_pack(),)), lead_resistance_ohm=(0.01,))
+    with pytest.raises(ValueError, match="non-negative"):
+        BatteryNetwork(((_pack(),),), lead_resistance_ohm=(-0.01,))
+
+
 def test_network_rejects_mismatched_parallel_strings_and_states():
     with pytest.raises(ValueError, match="matching charge and cut-off voltages"):
         BatteryNetwork.parallel(_pack(series=4), _pack(series=6))
