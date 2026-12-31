@@ -4,6 +4,7 @@ For every APC propeller that the UIUC Propeller Database measured and APC publis
 for, this compares measured thrust and power coefficients with:
 
 - the blade-element model on APC's geometry, with NeuralFoil polars at several n_crit,
+- the same with Mach-dependent lift and drag at the default n_crit,
 - the same with the generic section of the QPROP user guide,
 - APC's own performance table.
 
@@ -140,6 +141,8 @@ def models(entry: dict) -> dict:
     result = {"generic": BladeElementPropeller(read_apc_geometry(entry["pe0"], generic)), "apc": read_apc(entry["per3"])}
     for n_crit in N_CRITS:
         result[f"nf{n_crit:g}"] = BladeElementPropeller(read_apc_geometry(entry["pe0"], apc_airfoil_polars(n_crit)))
+    mach_polars = apc_airfoil_polars(n_crit=7.0, mach_dependent=True)
+    result["mach7"] = BladeElementPropeller(read_apc_geometry(entry["pe0"], mach_polars))
     return result
 
 

@@ -27,21 +27,22 @@ _KULFAN = {
 
 
 @lru_cache(maxsize=None)
-def _apc_airfoil_polars(n_crit: float) -> Dict[str, AirfoilPolar]:
+def _apc_airfoil_polars(n_crit: float, mach_dependent: bool) -> Dict[str, AirfoilPolar]:
     from setuav_neuralfoil import geometry
 
     shapes = {name: geometry.get_kulfan_coordinates(**parameters) for name, parameters in _KULFAN.items()}
     shapes["APC12"] = geometry.naca("4412")  # APC's note in its files: "APC12 airfoil is equivalent to NACA 4412".
     return {
-        name: AirfoilPolar.from_neuralfoil(shape, n_crit=n_crit, name=name)
+        name: AirfoilPolar.from_neuralfoil(shape, n_crit=n_crit, name=name, mach_dependent=mach_dependent)
         for name, shape in shapes.items()
     }
 
 
-def apc_airfoil_polars(n_crit: float = 7.0) -> Dict[str, AirfoilPolar]:
+def apc_airfoil_polars(n_crit: float = 7.0, *, mach_dependent: bool = False) -> Dict[str, AirfoilPolar]:
     """Polars of the airfoils in APC geometry files: E63, APC12 (NACA 4412) and CLARK-Y.
 
     The result goes straight to ``read_apc_geometry(path, apc_airfoil_polars())``. The polars are
-    computed with NeuralFoil once per ``n_crit`` and cached.
+    cached per combination of ``n_crit`` and ``mach_dependent``. Set ``mach_dependent=True``
+    to tabulate lift and drag at each Mach number.
     """
-    return dict(_apc_airfoil_polars(float(n_crit)))
+    return dict(_apc_airfoil_polars(float(n_crit), mach_dependent))

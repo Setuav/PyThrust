@@ -22,9 +22,9 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-    "numpy>=1.20",
+    "numpy>=2.0",
     "scipy>=1.7",
-    "setuav-neuralfoil>=0.3.3.1",
+    "setuav-neuralfoil>=0.4.10.1",
 ]
 
 [project.optional-dependencies]

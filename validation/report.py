@@ -26,7 +26,7 @@ QUANTITIES = [
     ("forward_eta", "Forward efficiency", "pt"),
 ]
 FAMILY_NAMES = {"apce": "Thin Electric", "apcsf": "Slow Flyer", "apcsp": "Sport"}
-COLORS = {"generic": "#adb5bd", "nf9": "#f4a261", "chosen": "#d1495b", "apc": "#2e86ab"}
+COLORS = {"generic": "#adb5bd", "nf7": "#f4a261", "mach7": "#267f75", "chosen": "#d1495b", "apc": "#2e86ab"}
 
 
 def load():
@@ -38,7 +38,8 @@ def labels(summary):
     chosen = summary["chosen"]
     return {
         "generic": "Generic section",
-        "nf9": "NeuralFoil, n_crit 9",
+        "nf7": "NeuralFoil, n_crit 7",
+        "mach7": "Mach table, n_crit 7",
         chosen: f"NeuralFoil, n_crit {chosen[2:]}",
         "apc": "APC table",
     }
@@ -70,7 +71,7 @@ def main():
     summary, results = load()
     chosen = summary["chosen"]
     names = labels(summary)
-    models = ["generic", "nf9", chosen, "apc"] if chosen != "nf9" else ["generic", chosen, "apc"]
+    models = list(dict.fromkeys(["generic", chosen, "nf7", "mach7", "apc"]))
     test = [r for r in results if r["key"] not in summary["calibration"]]
     FIGURES.mkdir(parents=True, exist_ok=True)
 
