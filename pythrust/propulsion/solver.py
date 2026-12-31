@@ -104,7 +104,8 @@ class PropulsionSolver:
             v_motor = v_back + current_a * motor.get_winding_resistance(current_a)
             battery_current_for_voltage_a = throttle * current_a
             battery_voltage_v = self._battery_voltage(battery, battery_current_for_voltage_a, battery_state)
-            v_applied = throttle * battery_voltage_v
+            supply_drop_v = battery_current_for_voltage_a * system.supply_resistance_ohm
+            v_applied = throttle * (battery_voltage_v - supply_drop_v)
             return v_motor + current_a * system.resistance_ohm - v_applied
 
         rpm_min = max(self.config.rpm_min, 1.0)
@@ -237,6 +238,7 @@ class PropulsionSolver:
             current_a=current_a,
             motor_power_w=motor_power_w,
             system=system,
+            throttle=throttle,
         )
         battery_current_for_voltage_a = throttle * current_a
         battery_point = self._battery_point(battery, battery_current_for_voltage_a, battery_state)
@@ -411,8 +413,10 @@ class PropulsionSolver:
         current_a: float,
         motor_power_w: float,
         system: SystemSpec,
+        throttle: float,
     ) -> float:
         power_w = motor_power_w + (current_a**2) * system.resistance_ohm
+        power_w += (throttle * current_a) ** 2 * system.supply_resistance_ohm
         if isinstance(battery, FixedVoltageBattery):
             return power_w / max(1e-6, battery.discharge_efficiency)
         return power_w
