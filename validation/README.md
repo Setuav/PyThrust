@@ -21,5 +21,7 @@ and power coefficients with:
 - APC's performance table.
 
 n_crit is chosen on every third propeller of each family and the models are compared on the
-rest. Operating points are also solved with a fixed motor and battery, with the measured table as
-the truth. The results are on the [Validation](../docs/reference/validation.md) page.
+rest. Finite predictions with zero or negative power count toward thrust and power errors.
+Efficiency requires positive measured and predicted power. The operating-point comparison
+uses a fixed motor and battery. Each model and the UIUC table solve for static conditions
+and for J = 0.3 at their own equilibrium RPM. See [Validation](../docs/reference/validation.md).

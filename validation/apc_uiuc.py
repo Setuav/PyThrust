@@ -48,6 +48,7 @@ N_CRITS = (3.0, 5.0, 7.0, 9.0)
 RHO = 1.225
 MIN_CT = 0.02
 """Forward points with less measured thrust are left out of relative errors."""
+CRUISE_J = 0.3
 
 
 # ----------------------------------------------------------------------------- data
@@ -178,19 +179,27 @@ def evaluate(entry: dict) -> dict:
         s_ct, s_cp, f_ct, f_cp, f_eta, eta_max = [], [], [], [], [], []
         for rpm, ct, cp in (r for r in static if len(r) == 3):
             m_ct, m_cp = coefficients(model, diameter, 0.0, rpm)
-            if m_cp > 0:
+            if name == "apc" and m_ct == m_cp == 0:  # Outside the performance table.
+                continue
+            if math.isfinite(m_ct) and math.isfinite(m_cp):
                 s_ct.append(m_ct / ct - 1)
                 s_cp.append(m_cp / cp - 1)
         runs: dict[float, list] = {}
         for rpm, j, ct, cp in forward:
             m_ct, m_cp = coefficients(model, diameter, j * rpm / 60.0 * diameter, rpm)
-            if not (m_cp > 0 and math.isfinite(m_ct)):
+            if name == "apc" and m_ct == m_cp == 0:
                 continue
-            runs.setdefault(rpm, []).append((j * ct / cp, j * m_ct / m_cp))
+            if not (math.isfinite(m_ct) and math.isfinite(m_cp)):
+                continue
             if ct >= MIN_CT:
                 f_ct.append(m_ct / ct - 1)
                 f_cp.append(m_cp / cp - 1)
-                f_eta.append(j * m_ct / m_cp - j * ct / cp)
+            if m_cp > 0 and cp > 0:
+                measured_eta = j * ct / cp
+                modelled_eta = j * m_ct / m_cp
+                runs.setdefault(rpm, []).append((measured_eta, modelled_eta))
+                if ct >= MIN_CT:
+                    f_eta.append(modelled_eta - measured_eta)
         for points in runs.values():
             measured, modelled = zip(*points)
             eta_max.append(max(modelled) - max(measured))
@@ -212,21 +221,34 @@ def operating_points(entry: dict, all_models: dict, diameter: float) -> dict:
     voltage = 11.1
     motor = MotorSpec(kv_rpm_per_v=1.25 * target / voltage, resistance_ohm=0.05, no_load_current_a=0.5,
                       current_max_a=1e3)
-    cases = {"static": 0.0, "cruise": 0.3 * target / 60.0 * diameter}
+    battery = FixedVoltageBattery(voltage_v=voltage)
+    system = SystemSpec(resistance_ohm=0.0)
+    solver = PropulsionSolver()
+
+    def solve(propeller, j):
+        # Match J = V / (n D) at this propeller's equilibrium RPM.
+        rpm = target
+        for _ in range(20):
+            point = solver.solve_operating_point(
+                motor=motor, battery=battery, system=system, propeller=propeller, rho=RHO,
+                airspeed_mps=j * rpm / 60.0 * propeller.diameter_m, throttle=1.0)
+            if not point.is_feasible or abs(point.advance_ratio - j) < 1e-10:
+                return point
+            rpm = point.rpm
+        raise RuntimeError(f"advance ratio did not converge to {j}, reached {point.advance_ratio}")
+
     result = {}
-    for case, airspeed in cases.items():
-        def solve(propeller):
-            return PropulsionSolver().solve_operating_point(
-                motor=motor, battery=FixedVoltageBattery(voltage_v=voltage), system=SystemSpec(resistance_ohm=0.0),
-                propeller=propeller, rho=RHO, airspeed_mps=airspeed, throttle=1.0)
-        reference = solve(truth)
+    for case, j in (("static", 0.0), ("cruise", CRUISE_J)):
+        reference = solve(truth, j)
         if not reference.is_feasible:
             continue
         result[case] = {}
         for name, model in all_models.items():
-            point = solve(model)
+            point = solve(model, j)
             if point.is_feasible:
                 result[case][name] = dict(
+                    advance_ratio=point.advance_ratio,
+                    reference_advance_ratio=reference.advance_ratio,
                     rpm=point.rpm / reference.rpm - 1,
                     current=point.motor_current_a / reference.motor_current_a - 1,
                     thrust=point.thrust_n / reference.thrust_n - 1,
