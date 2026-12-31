@@ -16,6 +16,7 @@ forward-flight measurements whose geometry file APC publishes, and compares the 
 and power coefficients with:
 
 - the blade-element model on APC's geometry with NeuralFoil polars, at n_crit 3, 5, 7 and 9;
+- the same with a Mach-dependent table at n_crit 7 for comparison with the default;
 - the same with the generic section of the QPROP user guide;
 - APC's performance table.
 

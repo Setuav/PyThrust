@@ -18,14 +18,15 @@ FLAT_PLATE_ALPHA_DEG = np.concatenate([np.arange(-180.0, -35.0 + 1e-9, 5.0), np.
 """Angles of attack given flat-plate values, deg; the table interpolates linearly in between."""
 REYNOLDS = np.logspace(4.0, 6.0, 13)
 """Reynolds numbers of the table; outside them the nearest is used."""
+MACH = np.linspace(0.0, 0.7, 15)
+"""Subsonic Mach numbers covered by NeuralFoil's training data."""
 
 
 @dataclass(frozen=True, eq=False)
 class AirfoilPolar:
-    """Lift and drag of an airfoil section, tabulated over angle of attack and Reynolds number.
+    """Lift and drag tabulated over angle of attack, Reynolds number and optionally Mach.
 
-    ``cl`` and ``cd`` have shape ``(len(alpha_rad), len(reynolds))``. Coefficients between the
-    table's points are interpolated linearly in the angle of attack and in ``log(Re)``.
+    The axes of ``cl`` and ``cd`` follow that order. Interpolation is linear in angle, log(Re) and Mach.
     ``alpha_rad`` is measured from the chord line, from the leading edge to the trailing edge.
     """
 
@@ -34,9 +35,22 @@ class AirfoilPolar:
     reynolds: np.ndarray
     cl: np.ndarray
     cd: np.ndarray
+    mach: Optional[np.ndarray] = None
 
     def __post_init__(self) -> None:
         shape = (len(self.alpha_rad), len(self.reynolds))
+        if self.mach is not None:
+            mach = np.asarray(self.mach, dtype=float)
+            if (
+                mach.ndim != 1
+                or mach.size < 2
+                or not np.all(np.isfinite(mach))
+                or mach[0] != 0
+                or np.any(np.diff(mach) <= 0)
+            ):
+                raise ValueError("mach must start at zero and increase over at least two finite values")
+            object.__setattr__(self, "mach", mach)
+            shape += (len(mach),)
         if np.shape(self.cl) != shape or np.shape(self.cd) != shape:
             raise ValueError(f"cl and cd must have shape {shape}")
         if np.any(np.diff(self.alpha_rad) <= 0) or np.any(np.diff(self.reynolds) <= 0):
@@ -52,6 +66,8 @@ class AirfoilPolar:
         n_crit: float = 7.0,
         name: Optional[str] = None,
         model_size: str = "xlarge",
+        *,
+        mach_dependent: bool = False,
     ) -> "AirfoilPolar":
         """Tabulate an airfoil's polars with NeuralFoil (``setuav-neuralfoil``).
 
@@ -60,35 +76,39 @@ class AirfoilPolar:
         ``CL = sin(2 alpha)`` and ``CD = 2 sin(alpha)^2``; in between the table interpolates.
 
         ``n_crit`` is the transition amplification factor: 9 for a quiet wind tunnel, lower
-        for a turbulent free stream. The default, 7, fits UIUC's measurements of 75 APC
-        propellers best, with 5 nearly as well. ``model_size`` selects NeuralFoil's network.
+        for a turbulent free stream. ``model_size`` selects NeuralFoil's network.
+        With ``mach_dependent=True``, tabulate both coefficients from Mach 0 through 0.7.
+        Otherwise correct the Mach-zero lift with the Prandtl-Glauert factor at lookup.
         """
         import setuav_neuralfoil as nf
 
+        coordinates = _coordinates(airfoil)
         alpha_deg, re = np.meshgrid(NEURALFOIL_ALPHA_DEG, REYNOLDS, indexing="ij")
-        aero = nf.get_aero_from_coordinates(
-            _coordinates(airfoil), alpha=alpha_deg.ravel(), Re=re.ravel(), n_crit=n_crit, model_size=model_size
-        )
-        shape = alpha_deg.shape
-
+        mach_grid = MACH if mach_dependent else [0.0]
         plate = np.radians(FLAT_PLATE_ALPHA_DEG)
         alpha = np.concatenate([plate[plate < 0], np.radians(NEURALFOIL_ALPHA_DEG), plate[plate > 0]])
         n_low = int(np.sum(plate < 0))
-        cl = np.empty((alpha.size, REYNOLDS.size))
+        cl = np.empty((alpha.size, REYNOLDS.size, len(mach_grid)))
         cd = np.empty_like(cl)
-        cl[:] = np.sin(2.0 * alpha)[:, None]
-        cd[:] = (2.0 * np.sin(alpha) ** 2)[:, None]
+        cl[:] = np.sin(2.0 * alpha)[:, None, None]
+        cd[:] = (2.0 * np.sin(alpha) ** 2)[:, None, None]
         rows = slice(n_low, n_low + NEURALFOIL_ALPHA_DEG.size)
-        cl[rows] = np.reshape(aero["CL"], shape)
-        cd[rows] = np.reshape(aero["CD"], shape)
+        for k, mach in enumerate(mach_grid):
+            aero = nf.get_aero_from_coordinates(
+                coordinates, alpha=alpha_deg.ravel(), Re=re.ravel(), mach=mach, n_crit=n_crit, model_size=model_size
+            )
+            cl[rows, :, k] = np.reshape(aero["CL"], alpha_deg.shape)
+            cd[rows, :, k] = np.reshape(aero["CD"], alpha_deg.shape)
 
         if name is None:
             name = str(airfoil) if isinstance(airfoil, (str, PathLike)) else "airfoil"
-        return cls(name=name, alpha_rad=alpha, reynolds=REYNOLDS.copy(), cl=cl, cd=cd)
+        if not mach_dependent:
+            cl, cd = cl[..., 0], cd[..., 0]
+        return cls(name, alpha, REYNOLDS.copy(), cl, cd, MACH.copy() if mach_dependent else None)
 
     @property
     def zero_lift_alpha_rad(self) -> float:
-        """The lowest angle of zero lift over the table's Reynolds numbers, between -20 and 25 degrees.
+        """The lowest zero-lift angle at Mach zero over all Reynolds numbers, between -20 and 25 degrees.
 
         At each Reynolds number it takes the zero crossing of rising lift nearest zero angle, past
         any wiggle of the lift curve at negative angles.
@@ -96,7 +116,8 @@ class AirfoilPolar:
         inside = (self.alpha_rad >= np.radians(-20.0)) & (self.alpha_rad <= np.radians(25.0))
         alpha = self.alpha_rad[inside]
         angles = []
-        for cl in self.cl[inside].T:
+        lift = self.cl if self.mach is None else self.cl[..., 0]
+        for cl in lift[inside].T:
             rising = np.nonzero((cl[:-1] <= 0.0) & (cl[1:] > 0.0))[0]
             crossings = alpha[rising] - cl[rising] * (alpha[rising + 1] - alpha[rising]) / (cl[rising + 1] - cl[rising])
             if crossings.size:
@@ -106,11 +127,26 @@ class AirfoilPolar:
         return float(min(angles))
 
     def coefficients(self, alpha_rad: ArrayLike, reynolds: ArrayLike, mach: ArrayLike) -> Tuple[np.ndarray, np.ndarray]:
-        """Lift and drag coefficients; the lift includes the Prandtl-Glauert factor ``1/sqrt(1 - M^2)``."""
+        """Apply Prandtl-Glauert only to lift from tables without a Mach axis."""
         alpha = np.mod(np.asarray(alpha_rad, dtype=float) + np.pi, 2.0 * np.pi) - np.pi
         log_re = np.log(np.clip(np.asarray(reynolds, dtype=float), self.reynolds[0], self.reynolds[-1]))
-        both = _bilinear(self.alpha_rad, self._log_reynolds, self._table, alpha, log_re)
-        return both[..., 0] / np.sqrt(1.0 - np.asarray(mach, dtype=float) ** 2), both[..., 1]
+        alpha, log_re, mach = np.broadcast_arrays(alpha, log_re, np.asarray(mach, dtype=float))
+        i, tx = _interval(self.alpha_rad, alpha)
+        j, ty = _interval(self._log_reynolds, log_re)
+
+        def bilinear(k=Ellipsis):
+            table = self._table
+            low = table[i, j, k] + tx * (table[i + 1, j, k] - table[i, j, k])
+            high = table[i, j + 1, k] + tx * (table[i + 1, j + 1, k] - table[i, j + 1, k])
+            return low + ty * (high - low)
+
+        if self.mach is None:
+            both = bilinear()
+            return both[..., 0] / np.sqrt(1.0 - mach**2), both[..., 1]
+        k, tz = _interval(self.mach, np.clip(mach, 0.0, self.mach[-1]))
+        low = bilinear(k)
+        both = low + tz * (bilinear(k + 1) - low)
+        return both[..., 0], both[..., 1]
 
 
 @dataclass(frozen=True)
@@ -208,17 +244,7 @@ def _coordinates(airfoil: AirfoilShape) -> np.ndarray:
     return geometry.read_dat(airfoil)
 
 
-def _bilinear(x: np.ndarray, y: np.ndarray, table: np.ndarray, at_x: np.ndarray, at_y: np.ndarray) -> np.ndarray:
-    """Interpolate ``table[i, j, ...]`` given at ``(x[i], y[j])``; ``at_x`` within ``x``, ``at_y`` within ``y``.
-
-    The result has the shape of ``at_x`` and ``at_y`` broadcast, followed by the table's trailing axes.
-    """
-    at_x, at_y = np.broadcast_arrays(at_x, at_y)
-    i = np.minimum(np.maximum(np.searchsorted(x, at_x) - 1, 0), x.size - 2)
-    j = np.minimum(np.maximum(np.searchsorted(y, at_y) - 1, 0), y.size - 2)
-    extra = (...,) + (None,) * (table.ndim - 2)
-    tx = ((at_x - x[i]) / (x[i + 1] - x[i]))[extra]
-    ty = ((at_y - y[j]) / (y[j + 1] - y[j]))[extra]
-    low = table[i, j] + tx * (table[i + 1, j] - table[i, j])
-    high = table[i, j + 1] + tx * (table[i + 1, j + 1] - table[i, j + 1])
-    return low + ty * (high - low)
+def _interval(axis: np.ndarray, value: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Lower index and fractional distance, with one trailing axis for lift and drag."""
+    i = np.clip(np.searchsorted(axis, value) - 1, 0, axis.size - 2)
+    return i, ((value - axis[i]) / (axis[i + 1] - axis[i]))[..., None]

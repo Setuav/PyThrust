@@ -138,7 +138,7 @@ propeller in thrust and power, less than the tables' in thrust. See
 ## Airfoil Polars
 
 An `AirfoilPolar` tabulates an airfoil's lift and drag coefficients against
-angle of attack and Reynolds number. `AirfoilPolar.from_neuralfoil` computes
+angle of attack, Reynolds number and optionally Mach. `AirfoilPolar.from_neuralfoil` computes
 them with [NeuralFoil](https://github.com/Setuav/NeuralFoil), a neural network
 trained on XFOIL results, from a NACA 4- or 5-digit designation, a Selig or
 Lednicer `.dat` file, or coordinates:
@@ -157,12 +157,34 @@ cl, cd = naca.coefficients(alpha_rad=0.1, reynolds=8e4, mach=0.1)
   table's points the coefficients are interpolated linearly in the angle of
   attack and in $\log Re$; beyond its Reynolds numbers the nearest is used.
 - The angle of attack is from the chord line.
-- Lift is divided by $\sqrt{1 - M^2}$ (Prandtl-Glauert).
+- By default, PyThrust computes the polar at Mach zero and divides lift by
+  $\sqrt{1 - M^2}$ (Prandtl-Glauert) at the local station Mach number.
 - `n_crit` is the amplification factor at which the boundary layer turns
   turbulent: 9 for a quiet wind tunnel, lower for a turbulent free stream.
-  The default, 7, fits the [validation](validation.md) measurements best.
-- Building one table takes about 0.2 s; `apc_airfoil_polars()` caches its
-  polars per `n_crit`.
+  The default is 7. See the [wind-tunnel comparison](validation.md).
+- `apc_airfoil_polars()` caches tables per combination of `n_crit` and `mach_dependent`.
+
+### Mach-dependent lift and drag
+
+```python
+from pythrust.io import read_apc_geometry
+from pythrust.propeller import apc_airfoil_polars
+
+polars = apc_airfoil_polars(mach_dependent=True)
+blade = read_apc_geometry("10x5E-PERF.PE0", polars)
+```
+
+For an individual airfoil, use `AirfoilPolar.from_neuralfoil("4412", mach_dependent=True)`.
+NeuralFoil evaluates lift and drag at 15 Mach numbers from 0 to 0.7 in steps of 0.05.
+Each solver iteration interpolates both coefficients at the station's local Mach number.
+These coefficients already include compressibility. The flat-plate values stay independent
+of Mach. Above Mach 0.7 the lookup uses the last layer. Predictions there fall outside
+the training range.
+
+For a custom table, pass a strictly increasing one-dimensional `mach` array starting at
+zero with at least two finite entries. Both `cl` and `cd` then have shape
+`(len(alpha_rad), len(reynolds), len(mach))`. The zero-lift angle used to estimate the
+maximum advance ratio comes from the Mach-zero layer.
 
 A blade's sections are all `BladeSection` or all polars. The analysis stations
 mix the polars of the two nearest geometry stations linearly. A solved

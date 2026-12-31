@@ -67,6 +67,23 @@ def test_lift_has_the_prandtl_glauert_factor():
     assert cd == pytest.approx(cd0)
 
 
+def test_mach_table_interpolates_lift_and_drag_and_clamps_the_last_layer():
+    cl = np.stack([LINEAR.cl, LINEAR.cl + 0.4], axis=-1)
+    cd = np.stack([LINEAR.cd, LINEAR.cd + 0.02], axis=-1)
+    polar = AirfoilPolar("test", LINEAR.alpha_rad, LINEAR.reynolds, cl, cd, mach=np.array([0.0, 0.6]))
+    lift, drag = polar.coefficients(np.array([[-0.05], [0.05]]), 10**4.5, [0.0, 0.3, 0.6, 0.9])
+
+    np.testing.assert_allclose(lift, [[0.0, 0.2, 0.4, 0.4], [0.6, 0.8, 1.0, 1.0]], atol=1e-12)
+    np.testing.assert_allclose(drag, [[0.02, 0.03, 0.04, 0.04], [0.025, 0.035, 0.045, 0.045]])
+    assert polar.zero_lift_alpha_rad == LINEAR.zero_lift_alpha_rad
+
+
+@pytest.mark.parametrize("mach", [[0.0], [0.1, 0.2], [0.0, 0.0], [0.0, np.nan]])
+def test_mach_axis_is_checked(mach):
+    with pytest.raises(ValueError, match="mach"):
+        AirfoilPolar("bad", LINEAR.alpha_rad, LINEAR.reynolds, LINEAR.cl, LINEAR.cd, mach=np.array(mach))
+
+
 def test_angles_wrap_around_a_full_turn():
     a, b = LINEAR.coefficients(np.array([0.05, 0.05 + 2 * np.pi]), 1e4, 0.0)
 
@@ -91,6 +108,16 @@ def test_matches_neuralfoil_at_the_table_points(naca4412):
 
         np.testing.assert_allclose(cl, expected["CL"], rtol=1e-10)
         np.testing.assert_allclose(cd, expected["CD"], rtol=1e-10)
+
+
+def test_local_mach_matches_neuralfoil_without_a_second_lift_correction():
+    polar = AirfoilPolar.from_neuralfoil("4412", mach_dependent=True)
+    alpha = np.array([-4.0, 1.5, 5.0, 10.0])
+    mach = np.array([0.0, 0.2, 0.45, 0.7])
+    expected = nf.get_aero_from_naca("4412", alpha=alpha, Re=1e5, mach=mach, n_crit=7.0)
+    cl, cd = polar.coefficients(np.radians(alpha), 1e5, mach)
+    np.testing.assert_allclose(cl, expected["CL"], rtol=1e-10)
+    np.testing.assert_allclose(cd, expected["CD"], rtol=1e-10)
 
 
 def test_flat_plate_beyond_neuralfoils_range(naca4412):
@@ -173,6 +200,16 @@ def test_apc_airfoil_polars_are_cached_per_n_crit():
     assert apc_airfoil_polars(9.0)["E63"] is not polars["E63"]
 
 
+def test_apc_mach_tables_have_separate_cache_entries():
+    simple = apc_airfoil_polars(mach_dependent=False)["E63"]
+    full = apc_airfoil_polars(mach_dependent=True)["E63"]
+    assert simple is apc_airfoil_polars()["E63"]
+    assert full is apc_airfoil_polars(mach_dependent=True)["E63"]
+    assert simple.mach is None
+    np.testing.assert_allclose(full.cl[..., 0], simple.cl)
+    np.testing.assert_allclose(full.cd[..., 0], simple.cd)
+
+
 def test_apc_geometry_blends_the_airfoils_across_the_transition():
     polars = apc_airfoil_polars(5.0)
     blade = read_apc_geometry(DATA / "10x5E-PERF.PE0", polars)
@@ -198,8 +235,10 @@ def test_static_coefficients_are_near_the_wind_tunnel_measurement():
 
 
 @pytest.mark.parametrize("airspeed", [0.0, 8.0, 15.0])
-def test_solver_finds_an_operating_point(airspeed):
-    propeller = BladeElementPropeller(read_apc_geometry(DATA / "10x5E-PERF.PE0", apc_airfoil_polars(5.0)))
+@pytest.mark.parametrize("mach_dependent", [False, True])
+def test_solver_finds_an_operating_point(airspeed, mach_dependent):
+    polars = apc_airfoil_polars(5.0, mach_dependent=mach_dependent)
+    propeller = BladeElementPropeller(read_apc_geometry(DATA / "10x5E-PERF.PE0", polars))
 
     point = PropulsionSolver().solve_operating_point(
         motor=MotorSpec(kv_rpm_per_v=1000.0, resistance_ohm=0.08, no_load_current_a=0.6, current_max_a=40.0),

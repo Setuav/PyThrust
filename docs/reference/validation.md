@@ -12,11 +12,12 @@ and APC publishes a geometry file for: 75 propellers, 7 to 21 inches, in three f
 
 ## Method
 
-Three propeller models are compared with UIUC's static tests (thrust and power coefficients
+The following propeller models are compared with UIUC's static tests (thrust and power coefficients
 against RPM) and forward-flight runs (against advance ratio, at a few RPM each):
 
 - **Blade-element model, NeuralFoil polars**: APC's geometry file read with
-  `read_apc_geometry(path, apc_airfoil_polars(n_crit))`.
+  `read_apc_geometry(path, apc_airfoil_polars(n_crit))` with setuav-neuralfoil 0.4.10.1.
+  At `n_crit=7` we also test `mach_dependent=True` on the same geometry.
 - **Blade-element model, generic section**: the same geometry with the example section of the
   QPROP user guide on every station.
 - **APC table**: APC's own performance file, read with `read_apc`. It is a computation, not a
@@ -33,40 +34,41 @@ Mean absolute error per propeller, the 49 test propellers (efficiency in percent
 | Model | Static $C_T$ | Static $C_P$ | Forward $C_T$ | Forward $C_P$ | Forward efficiency |
 |---|---:|---:|---:|---:|---:|
 | Generic section | 9.6% | 14.3% | 20.0% | 16.7% | 4.7 |
-| NeuralFoil, `n_crit` 9 | 13.3% | 12.5% | 17.1% | 14.3% | 5.3 |
-| **NeuralFoil, `n_crit` 7** | **9.2%** | 13.5% | **12.3%** | 11.5% | 5.5 |
+| NeuralFoil, `n_crit` 5 | 8.0% | 15.6% | 12.9% | 11.2% | 6.1 |
+| NeuralFoil, `n_crit` 7 | 9.4% | 13.6% | 12.7% | 11.7% | 5.5 |
+| Mach table, `n_crit` 7 | 9.7% | 13.6% | 12.8% | 11.8% | 5.5 |
 | APC table | 14.5% | 12.5% | 16.0% | 11.3% | 4.0 |
 
 ![Error per propeller](../images/validation/errors.png)
 
-- With NeuralFoil polars the blade-element model is about as accurate as APC's own tables, and
-  better in thrust.
-- `n_crit` 7 and 5 fit equally well (mean errors 11.58% and 11.59% on the calibration set); 9,
-  for a quiet wind tunnel, makes the slow, low-Reynolds-number points lose too much lift. The
-  default is 7.
-- The model's and APC's errors go together: per propeller their static power errors correlate at
-  0.93, their thrust errors at 0.6 to 0.7. Much of what is left is common to both computations.
+The calibration set selected `n_crit=5` (11.72% mean error across the four coefficients,
+versus 11.83% at 7). The default remains 7. On the 49 test propellers at this setting,
+the default and Mach tables cover the same 735 static and 4,611 forward points.
+Mean coefficient errors are 11.84% and 11.97%, respectively. At the operating points below,
+cruise thrust error falls from 8.05% to 7.90% with the Mach table.
+
+Both tables at 7 predict slightly negative power at one additional forward point
+(APC 9×7.5 SF, 5610 RPM, advance ratio 0.975). The validation script excludes
+predictions with non-positive power from the coefficient and efficiency averages.
+The table at 5 covers all 4,612 forward points.
 
 ## By family
 
-Mean signed error over all propellers of a family:
+Mean signed error by family on the same 49 test propellers:
 
 | Family | Model | Static $C_T$ | Static $C_P$ | Forward $C_T$ | Forward $C_P$ |
 |---|---|---:|---:|---:|---:|
-| Thin Electric | NeuralFoil, `n_crit` 7 | −3.7% | −6.1% | −2.5% | −1.6% |
-| | APC table | +3.1% | −4.7% | +0.2% | +3.1% |
-| Sport | NeuralFoil, `n_crit` 7 | −6.1% | −20.0% | −3.7% | −14.5% |
-| | APC table | +13.6% | −14.6% | +10.0% | −0.5% |
-| Slow Flyer | NeuralFoil, `n_crit` 7 | +10.6% | +7.1% | −17.1% | −9.0% |
-| | APC table | +17.9% | +11.4% | +9.0% | +9.6% |
+| Thin Electric | NeuralFoil, `n_crit` 5 | −4.0% | −10.4% | −0.2% | −1.3% |
+| | APC table | +2.8% | −7.0% | −1.3% | +1.9% |
+| Sport | NeuralFoil, `n_crit` 5 | −1.4% | −21.7% | +3.3% | −12.3% |
+| | APC table | +13.6% | −13.0% | +9.8% | +0.2% |
+| Slow Flyer | NeuralFoil, `n_crit` 5 | +13.0% | +9.1% | −7.4% | −2.3% |
+| | APC table | +19.5% | +13.7% | +15.0% | +13.9% |
 
 ![Bias by size and family](../images/validation/bias_by_size.png)
 
-- **Thin Electric**: within a few percent on average.
-- **Sport**: the model gives 15 to 20% too little power; APC's table, 15% too little static
-  power.
-- **Slow Flyer**: forward thrust 17% low. These thin, flexible blades bend under load, which
-  neither computation models; expect errors of 15 to 20%.
+The largest family bias is static power on Sport propellers. The blade-element
+model underpredicts it by 21.7% and the APC table by 13.0%.
 
 ## Operating points
 
@@ -77,7 +79,9 @@ the truth (49 test propellers, mean absolute error):
 | Model | Static current | Static thrust | Cruise current | Cruise thrust |
 |---|---:|---:|---:|---:|
 | Generic section | 8.9% | 7.9% | 10.4% | 11.1% |
-| NeuralFoil, `n_crit` 7 | 11.2% | 7.8% | 7.4% | 8.3% |
+| NeuralFoil, `n_crit` 5 | 13.0% | 7.9% | 8.2% | 9.0% |
+| NeuralFoil, `n_crit` 7 | 11.2% | 7.5% | 7.3% | 8.0% |
+| Mach table, `n_crit` 7 | 11.3% | 7.7% | 7.5% | 7.9% |
 | APC table | 11.0% | 12.3% | 6.7% | 12.6% |
 
 ![Operating points](../images/validation/operating_points.png)
@@ -87,11 +91,9 @@ in the thrust, each somewhat smaller than in the coefficients.
 
 ## Range
 
-The measurements cover APC propellers of 7 to 21 inches, mostly below 8000 RPM. Above that, on
-APC's own grid of RPM and advance ratio, the model gives 5 to 10% more thrust and power than
-APC's tables, with no measurement to say which is right. The section lift has the
-Prandtl-Glauert factor but the drag does not rise as the tip nears the speed of sound, so results
-at high tip Mach numbers are outside what was validated.
+The measurements cover APC propellers of 7 to 21 inches, mostly below 8000 RPM.
+These tests establish accuracy at the measured speeds. High tip Mach numbers require
+separate validation.
 
 ## Reproducing
 
