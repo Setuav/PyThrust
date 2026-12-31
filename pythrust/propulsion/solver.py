@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import math
+import sys
 
 from scipy.optimize import root_scalar
 
@@ -68,7 +69,8 @@ class PropulsionSolver:
         throttle: float,
         battery_state: BatteryState | None = None,
     ) -> OperatingPoint:
-        if throttle <= 0.0:
+        # The throttle is the fraction of time that the battery is connected to the motor.
+        if throttle <= 0.0 or throttle > 1.0:
             return OperatingPoint(
                 rpm=0.0,
                 advance_ratio=0.0,
@@ -82,7 +84,7 @@ class PropulsionSolver:
                 motor_current_a=0.0,
                 motor_voltage_v=0.0,
                 is_feasible=False,
-                infeasible_reason="throttle<=0",
+                infeasible_reason="throttle<=0" if throttle <= 0.0 else "throttle>1",
                 battery_voltage_v=self._battery_voltage(battery, 0.0, battery_state),
                 battery_current_a=0.0,
                 battery_c_rate=0.0,
@@ -140,11 +142,12 @@ class PropulsionSolver:
             bracket=[rpm_min, rpm_max],
             method="brentq",
             xtol=self.config.eps_rpm,
-            rtol=self.config.eps_rpm,
+            rtol=4.0 * sys.float_info.epsilon,
             maxiter=self.config.max_iter,
         )
 
-        if not result.converged:
+        # A propeller model with a step can change the sign of g without a balance.
+        if not result.converged or abs(g(result.root)) > self.config.eps_v:
             return self._build_infeasible_point(
                 motor,
                 battery,

@@ -139,7 +139,10 @@ class BusSolver:
                 rtol=1e-12,
             )
         )
-        return _bus_point(network, state, voltage_v, unit_points(voltage_v))
+        points = unit_points(voltage_v)
+        # A unit whose current has a step in voltage can change the residual's sign without a balance.
+        balanced = abs(residual(points, voltage_v)) <= self.solver.config.eps_v
+        return _bus_point(network, state, voltage_v, points, unbalanced=not balanced)
 
 
 def _unsolved(points: Sequence[OperatingPoint]) -> bool:
@@ -169,6 +172,7 @@ def _bus_point(
     points: tuple[OperatingPoint, ...],
     *,
     overloaded: bool = False,
+    unbalanced: bool = False,
 ) -> BusOperatingPoint:
     current_a = sum(point.battery_current_a for point in points)
     network_point = network.state_at_current(state, current_a)
@@ -182,6 +186,8 @@ def _bus_point(
             ),
             None,
         )
+    if reason is None and unbalanced:
+        reason = "no_convergence"
     if reason is None and not network_point.is_feasible:
         reason = f"network_{network_point.infeasible_reason}"
     return BusOperatingPoint(

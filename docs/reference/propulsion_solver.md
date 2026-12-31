@@ -148,8 +148,8 @@ The numerical behavior of the root finder is controlled by `SolverConfig`:
 |---|---|---:|---|
 | `rpm_min` | `float` | `100.0` | Lower bound limit for RPM |
 | `rpm_max_margin` | `float` | `1.1` | Safety scaling factor applied to the upper RPM estimate |
-| `eps_rpm` | `float` | `1e-8` | Convergence tolerance for shaft speed |
-| `eps_v` | `float` | `1e-8` | Voltage residual tolerance |
+| `eps_rpm` | `float` | `1e-8` | Convergence tolerance for shaft speed, RPM |
+| `eps_v` | `float` | `1e-8` | Largest voltage residual of a solved point, V |
 | `max_iter` | `int` | `100` | Maximum root-finder iterations |
 
 ### Result Fields
@@ -185,8 +185,9 @@ An operating point is marked as infeasible when one of these checks fails:
 | Reason | Meaning |
 |---|---|
 | `throttle<=0` | No positive throttle command |
+| `throttle>1` | The throttle is the fraction of time the ESC connects the battery, so it cannot exceed 1 |
 | `no_bracket` | The RPM search interval does not contain a valid voltage-balance root |
-| `no_convergence` | The root finder did not converge |
+| `no_convergence` | The root finder did not converge, or the voltages differ by more than `eps_v` where it did, as at a step of a propeller model |
 | `current_limit` | `motor_current_a` exceeds `current_max_a` |
 | `esc_current_limit` | `motor_current_a` exceeds the `SystemSpec`'s `max_current_a` |
 | `battery_current_limit` | Rate-map battery current exceeds the configured cell current limit |
@@ -218,6 +219,7 @@ bus.voltage_v, bus.current_a, bus.thrust_n, bus.units, bus.network.packs
 
 A unit at zero throttle draws no current. The point is infeasible when a unit
 exceeds its motor or ESC current limit, a pack leaves its operating limits, a unit
-has no operating point (its reason is prefixed with `unit_<index>_`), or the
+has no operating point (its reason is prefixed with `unit_<index>_`), the bus and
+network voltages differ by more than `eps_v` (`no_convergence`), or the
 network cannot supply the units' current at any voltage they run at
 (`bus_overload`). An infeasible point need not balance the network.

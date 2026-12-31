@@ -21,8 +21,10 @@ class TablePropeller:
     ``data_by_rpm`` maps each RPM band to its points, sorted by advance ratio.
     Coefficients are interpolated linearly in advance ratio within a band, then
     between the two bands around the RPM. Outside the RPM range the nearest band
-    is used; below a band's lowest advance ratio its first point is used; past
-    its largest advance ratio the coefficients are zero.
+    is used; below a band's lowest advance ratio its first point is used. A band
+    that ends before the others goes on along its last two points, so the
+    coefficients have no step where one band ends; past the largest advance ratio
+    of all bands they are zero.
     """
 
     def __init__(self, diameter_m: float, data_by_rpm: Dict[float, List[PropellerDataPoint]]) -> None:
@@ -35,11 +37,8 @@ class TablePropeller:
 
     @property
     def max_advance_ratio(self) -> float:
-        """Lower quartile of the largest advance ratio of each RPM band; 0.6 without data."""
-        j_maxes = sorted(points[-1].j for points in self.data_by_rpm.values() if points)
-        if not j_maxes:
-            return 0.6
-        return j_maxes[len(j_maxes) // 4]
+        """Largest advance ratio of all RPM bands; 0.6 without data."""
+        return max((points[-1].j for points in self.data_by_rpm.values() if points), default=0.6)
 
     def scaled(self, diameter_m: float) -> "TablePropeller":
         """Return the propeller at another diameter with its coefficients unchanged.
@@ -103,11 +102,11 @@ class TablePropeller:
         if advance_ratio <= j_values[0]:
             return ct_values[0], cp_values[0]
 
-        # Do not extrapolate past J_max.
-        if advance_ratio > j_values[-1]:
+        # Past the data of the whole table, or of a band without a slope to go on with.
+        if advance_ratio > j_values[-1] and (len(points) < 2 or advance_ratio > self.max_advance_ratio):
             return 0.0, 0.0
 
-        # Linear interpolation between the two nearest J points.
+        # On the line through the two nearest J points; past the band's end, its last two.
         idx = _find_insert_index(j_values, advance_ratio)
         j_low = j_values[idx - 1]
         j_high = j_values[idx]
