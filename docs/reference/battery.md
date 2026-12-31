@@ -254,6 +254,7 @@ print(result.stop_reason)
 |---|---|
 | `FixedVoltageBattery` | Fixed pack-voltage model with scalar discharge efficiency |
 | `RateMapBattery` | Equivalent-circuit model using cell OCV and resistance curves |
+| `CellChemistry` / `BatteryPack` | Pack of cells given by their chemistry and capacity; `rate_map()` gives its `RateMapBattery` |
 | `BatteryState` | State of charge/depth of discharge passed to dynamic battery models |
 | `BatteryPoint` | Evaluated terminal voltage, current, power, C-rate, efficiency, and feasibility |
 | `BatteryNetwork` | Rate-map packs wired as parallel strings of series-connected packs |
@@ -350,6 +351,53 @@ battery = RateMapBattery.from_json(cell_path, series=4, parallel=2)
 The current implementation interpolates `OCV(dod)` and `R(dod)` directly.
 Manufacturer discharge curves are usually terminal voltage under load, so real
 datasets should document how `OCV(dod)` and `R(dod)` were derived.
+
+## Packs From a Chemistry
+
+Without a dataset of the cell, `cell_chemistry` gives a pack from its chemistry,
+`"LiPo"` or `"Li-Ion"`, and the capacity of a cell:
+
+```python
+from pythrust.battery import BatteryState, cell_chemistry
+
+pack = cell_chemistry("LiPo").pack(series=6, parallel=1, cell_capacity_ah=5.0)
+pack.mass_kg, pack.energy_wh, pack.max_current_a
+
+battery = pack.rate_map()  # a RateMapBattery for the solvers
+```
+
+A chemistry holds the curves of one measured reference cell. The other
+properties of a cell follow from its capacity $Q$:
+
+$$
+R = \frac{r}{Q}, \qquad I_{max} = C\,Q, \qquad m = a\,Q^{\,b}
+$$
+
+where $R$ is the resistance at half the usable depth of discharge, $I_{max}$ the
+continuous current and $m$ the pack mass per cell. The resistance is inversely
+proportional to the capacity because it falls with the electrode area while the
+capacity grows with it.
+
+| | LiPo | Li-Ion |
+|---|---|---|
+| Curves from | Melasta SLPBA842124HV, charged to 4.35 V [1] | Molicel INR-21700-P42A, as fitted in `bat-perf` [2] |
+| Nominal, charge, cutoff voltage | 3.7, 4.2, 3.0 V | 3.6, 4.2, 2.5 V |
+| $r$ | 25.0 mΩ Ah | 55.2 mΩ Ah |
+| $C$ | 15.0 | 10.7 |
+| $m$ in g, $Q$ in Ah | $28.76\,Q^{0.859}$, wiring and packaging included | $16.67\,Q$, the cell alone |
+
+`pack(...)` takes `charge_voltage_v`, `cell_resistance_ohm`, `c_rate` and
+`mass_kg` for a pack whose values are known; what is not given follows the table.
+A lower charge voltage starts the discharge further down the same curve.
+
+!!! warning "Typical values"
+    These are the values of one cell of each chemistry and, for the LiPo mass, a
+    fit to 26 packs with an rms error of 6 %. High-rate packs have a lower
+    resistance and a higher current than the table gives; use the values of the
+    pack where you have them.
+
+1. S. Clark, J. C. Guldahl, J. R. Tolchard, SINTEF, 2025, [doi:10.5281/zenodo.15077312](https://doi.org/10.5281/zenodo.15077312), CC BY 4.0
+2. R. A. McDonald, [bat-perf](https://github.com/ramcdona/bat-perf)
 
 ## Solver Integration
 
