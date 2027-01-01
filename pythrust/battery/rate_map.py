@@ -13,6 +13,9 @@ from scipy.integrate import solve_ivp
 
 from .state import BatteryIntegrationResult, BatteryPoint, BatteryState
 
+LIMIT_ROUNDING = 1e-12
+"""Relative: what the rounding of a cell's current and voltage may put them past a limit.
+Thousands of times the precision of a double, and far below that of any measured limit."""
 
 @dataclass(frozen=True)
 class RateMapBattery:
@@ -138,7 +141,6 @@ class RateMapBattery:
         resistance_ohm = self.resistance(dod)
         cell_voltage_v = ocv_v - resistance_ohm * cell_current_a
         return self._point_from_cell_state(
-            state=state,
             cell_current_a=cell_current_a,
             cell_voltage_v=cell_voltage_v,
             ocv_v=ocv_v,
@@ -160,7 +162,6 @@ class RateMapBattery:
         resistance_ohm = self.resistance(dod)
         cell_current_a = (ocv_v - cell_voltage_v) / resistance_ohm
         return self._point_from_cell_state(
-            state=state,
             cell_current_a=cell_current_a,
             cell_voltage_v=cell_voltage_v,
             ocv_v=ocv_v,
@@ -193,7 +194,6 @@ class RateMapBattery:
         cell_current_a = (ocv_v - math.sqrt(discriminant)) / (2.0 * resistance_ohm)
         cell_voltage_v = ocv_v - resistance_ohm * cell_current_a
         return self._point_from_cell_state(
-            state=state,
             cell_current_a=cell_current_a,
             cell_voltage_v=cell_voltage_v,
             ocv_v=ocv_v,
@@ -212,7 +212,6 @@ class RateMapBattery:
         cell_current_a = ocv_v / (cell_internal_ohm + cell_load_ohm)
         cell_voltage_v = ocv_v - cell_internal_ohm * cell_current_a
         return self._point_from_cell_state(
-            state=state,
             cell_current_a=cell_current_a,
             cell_voltage_v=cell_voltage_v,
             ocv_v=ocv_v,
@@ -580,7 +579,6 @@ class RateMapBattery:
 
     def _point_from_cell_state(
         self,
-        state: BatteryState,
         cell_current_a: float,
         cell_voltage_v: float,
         ocv_v: float,
@@ -592,14 +590,8 @@ class RateMapBattery:
         efficiency = cell_voltage_v / ocv_v if ocv_v > 0.0 else 0.0
         reason = None
 
-        if cell_current_a > self.max_current_a:
-            reason = "current_limit"
-        if reason is None and cell_voltage_v < self.cutoff_voltage_v:
-            reason = "voltage_cutoff"
-        if reason is None and cell_voltage_v > self.charge_voltage_v:
-            reason = "voltage_limit"
-        if reason is None and (state.dod < 0.0 or state.dod > 1.0):
-            reason = "state_limit"
+        margins = self._limit_margins(cell_current_a, cell_voltage_v)
+        reason = next((name for name, margin in margins.items() if margin < 0.0), None)
 
         return BatteryPoint(
             terminal_voltage_v=float(pack_voltage_v),
@@ -889,24 +881,31 @@ class RateMapBattery:
         event.direction = -1  # type: ignore[attr-defined]
         return [event]
 
+    def _limit_margins(self, cell_current_a: float, cell_voltage_v: float) -> dict[str, float]:
+        """How far a cell is from each of its limits; negative past one. A cell may be at a
+        limit, which the rounding of its current or voltage must not put it past."""
+        return {
+            "current_limit": self.max_current_a * (1.0 + LIMIT_ROUNDING) - cell_current_a,
+            "voltage_cutoff": cell_voltage_v - self.cutoff_voltage_v * (1.0 - LIMIT_ROUNDING),
+            "voltage_limit": self.charge_voltage_v * (1.0 + LIMIT_ROUNDING) - cell_voltage_v,
+        }
+
+    @staticmethod
+    def _dod_margin(dod: float, point: BatteryPoint, *, reverse: bool) -> float:
+        """How far the DOD is from the end it moves towards: empty, or full while charging."""
+        charging = point.cell_current_a < 0.0
+        return dod if charging != reverse else 1.0 - dod
+
     def _feasibility_margin(self, dod: float, point: BatteryPoint, *, reverse: bool = False) -> float:
-        return min(
-            self.max_current_a - point.cell_current_a,
-            point.cell_voltage_v - self.cutoff_voltage_v,
-            self.charge_voltage_v - point.cell_voltage_v,
-            dod if reverse else 1.0 - dod,
-        )
+        margins = self._limit_margins(point.cell_current_a, point.cell_voltage_v)
+        return min(*margins.values(), self._dod_margin(dod, point, reverse=reverse))
 
     def _stop_reason(self, state: BatteryState, point: BatteryPoint, *, reverse: bool = False) -> str:
         if not point.is_feasible:
             return point.infeasible_reason or "infeasible_state"
 
-        margins = {
-            "current_limit": self.max_current_a - point.cell_current_a,
-            "voltage_cutoff": point.cell_voltage_v - self.cutoff_voltage_v,
-            "voltage_limit": self.charge_voltage_v - point.cell_voltage_v,
-            "dod_limit": state.dod if reverse else 1.0 - state.dod,
-        }
+        margins = self._limit_margins(point.cell_current_a, point.cell_voltage_v)
+        margins["dod_limit"] = self._dod_margin(state.dod, point, reverse=reverse)
         return min(margins, key=lambda name: margins[name])
 
     @staticmethod

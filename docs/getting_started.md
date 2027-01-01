@@ -10,6 +10,7 @@ Core dependencies:
 
 * `numpy`
 * `scipy`
+* `setuav-neuralfoil`, for the airfoil polars of blade geometries
 
 Optional extras:
 

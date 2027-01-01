@@ -36,9 +36,9 @@ class TablePropeller:
     Coefficients are interpolated linearly in advance ratio within a band, then
     between the two bands around the RPM. Outside the RPM range the nearest band
     is used; below a band's lowest advance ratio its first point is used. A band
-    that ends before the others goes on along its last two points, so the
-    coefficients have no step where one band ends; past the largest advance ratio
-    of all bands they are zero.
+    that ends before the others goes on along the slope of its end, so the
+    coefficients have no step where one band ends, and never rises there; past the
+    largest advance ratio of all bands they are zero.
     """
 
     def __init__(self, diameter_m: float, data_by_rpm: Dict[float, List[PropellerDataPoint]]) -> None:
@@ -152,7 +152,9 @@ class TablePropeller:
         if advance_ratio > j_values[-1] and (len(points) < 2 or advance_ratio > self.max_advance_ratio):
             return 0.0, 0.0
 
-        # On the line through the two nearest J points; past the band's end, its last two.
+        if advance_ratio > j_values[-1]:
+            return _past_end(points, advance_ratio)
+
         idx = _find_insert_index(j_values, advance_ratio)
         j_low = j_values[idx - 1]
         j_high = j_values[idx]
@@ -165,6 +167,24 @@ class TablePropeller:
         ct = ct_low + frac * (ct_high - ct_low)
         cp = cp_low + frac * (cp_high - cp_low)
         return float(ct), float(cp)
+
+
+def _past_end(points: List[PropellerDataPoint], advance_ratio: float) -> Tuple[float, float]:
+    """Ct/Cp of a band past its last point, on the line through it and the point that is
+    nearest to the band's mean spacing before it.
+
+    Measurements can have two points at almost the same advance ratio, whose line has the
+    slope of their scatter. Thrust and power fall with the advance ratio, so where the
+    line rises the last point's coefficients are kept.
+    """
+    end = points[-1]
+    spacing = (end.j - points[0].j) / (len(points) - 1)
+    before = min(points[:-1], key=lambda point: abs(end.j - spacing - point.j))
+    along = (advance_ratio - end.j) / (end.j - before.j)
+    return (
+        end.ct + along * min(end.ct - before.ct, 0.0),
+        end.cp + along * min(end.cp - before.cp, 0.0),
+    )
 
 
 def _find_bracketing_indices(values: List[float], target: float) -> Tuple[int, int]:

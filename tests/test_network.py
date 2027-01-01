@@ -103,3 +103,18 @@ def test_power_beyond_the_network_is_infeasible():
     assert point.infeasible_reason == "power_limit"
     run = network.integrate_power_to_soc(state, 2000.0, 0.2)
     assert run.stop_reason == "infeasible_start"
+
+
+def test_many_parallel_cells_are_discharged_to_the_end():
+    pack = _pack(parallel=20)
+    network = BatteryNetwork.single(pack)
+    result = network.integrate_power_to_soc(network.full_state(), 0.5 * pack.capacity_ah * 20 * 15.0, 0.2)
+    assert result.stop_reason == "final_soc"
+    assert result.final_state.packs[0].soc == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("power_w", [20.0, 50.0, 100.0, 150.0, 200.0])
+def test_a_discharge_names_the_limit_it_stopped_at(power_w):
+    network = BatteryNetwork.single(_pack(ocv_end=3.0))
+    result = network.integrate_power_to_soc(network.full_state(), power_w, 0.0)
+    assert result.stop_reason == "pack_0_voltage_cutoff"

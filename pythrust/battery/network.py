@@ -9,7 +9,7 @@ from typing import Optional, Sequence
 import numpy as np
 from scipy.integrate import solve_ivp
 
-from .rate_map import RateMapBattery
+from .rate_map import LIMIT_ROUNDING, RateMapBattery
 from .state import BatteryPoint, BatteryState
 
 _VOLTAGE_MATCH_TOLERANCE = 0.01
@@ -193,11 +193,11 @@ class BatteryNetwork:
         infeasible.direction = -1  # type: ignore[attr-defined]
 
         start = np.array([pack_state.soc for pack_state in state.packs])
-        if _feasibility_margin(self.state_at_power(state, power_w), packs) <= 0.0:
+        if _feasibility_margin(self.state_at_power(state, power_w), packs) < 0.0:
             return self._integration_result(np.array([0.0]), start[:, None], power_w, "infeasible_start")
 
         reference_current_a = power_w / max(self.thevenin(state)[0], 1e-9)
-        horizon_s = 10.0 * sum(pack.capacity_as for pack in packs) / max(reference_current_a, 1e-9)
+        horizon_s = 10.0 * sum(pack.capacity_as * pack.parallel for pack in packs) / max(reference_current_a, 1e-9)
         solution = solve_ivp(
             rhs,
             (0.0, horizon_s),
@@ -210,7 +210,7 @@ class BatteryNetwork:
         if solution.t_events[0].size:
             reason = "final_soc"
         elif solution.t_events[1].size:
-            reason = _stop_reason(self.state_at_power(network_state(solution.y[:, -1]), power_w))
+            reason = _stop_reason(self.state_at_power(network_state(solution.y[:, -1]), power_w), packs)
         else:
             reason = "time_horizon"
         return self._integration_result(solution.t, solution.y, power_w, reason)
@@ -302,16 +302,24 @@ class BatteryNetwork:
         )
 
 
+def _margins(point: NetworkPoint, packs: Sequence[RateMapBattery]) -> dict[str, float]:
+    """Relative headroom to each pack's cut-off voltage and current limit; negative past one."""
+    margins: dict[str, float] = {}
+    for index, (pack, pack_point) in enumerate(zip(packs, point.packs)):
+        cutoff, limit = pack.cutoff_voltage_v, pack.max_current_a
+        margins[f"pack_{index}_voltage_cutoff"] = pack_point.cell_voltage_v / cutoff - 1.0 + LIMIT_ROUNDING
+        margins[f"pack_{index}_current_limit"] = 1.0 - pack_point.cell_current_a / limit + LIMIT_ROUNDING
+    return margins
+
+
 def _feasibility_margin(point: NetworkPoint, packs: Sequence[RateMapBattery]) -> float:
-    """Smallest relative headroom to a pack's cut-off voltage or current limit."""
-    if not point.packs:
-        return -1.0
-    margins: list[float] = []
-    for pack, pack_point in zip(packs, point.packs):
-        margins.append((pack_point.cell_voltage_v - pack.cutoff_voltage_v) / pack.cutoff_voltage_v)
-        margins.append((pack.max_current_a - pack_point.cell_current_a) / pack.max_current_a)
-    return min(margins)
+    """Smallest of the margins; negative where the network cannot give the power."""
+    return min(_margins(point, packs).values()) if point.packs else -1.0
 
 
-def _stop_reason(point: NetworkPoint) -> str:
-    return point.infeasible_reason or "infeasible"
+def _stop_reason(point: NetworkPoint, packs: Sequence[RateMapBattery]) -> str:
+    """The limit a discharge stopped at: rounding can leave its last point just before it."""
+    if point.infeasible_reason is not None:
+        return point.infeasible_reason
+    margins = _margins(point, packs)
+    return min(margins, key=lambda name: margins[name])

@@ -110,8 +110,10 @@ If the residual does not change sign inside the bracket, the point is returned a
 
 Where the propeller model gives NaN, the residual has no value. If it has none
 at the lower bound, as past the end of a table, the solver raises the lower
-bound to the lowest RPM where it has one. Negative thrust or torque counts as
-a value, so a blade-element propeller needs no such search.
+bound to the lowest RPM where it has one. If it has none at the upper bound, as
+where the sections of a blade would be faster than sound, the solver lowers that
+bound to the highest RPM where it has one. Negative thrust or torque counts as a
+value.
 
 ## API
 
@@ -193,7 +195,6 @@ An operating point is marked as infeasible when one of these checks fails:
 | `battery_current_limit` | Rate-map battery current exceeds the configured cell current limit |
 | `battery_voltage_cutoff` | Rate-map battery terminal cell voltage falls below cutoff |
 | `battery_voltage_limit` | Rate-map battery terminal cell voltage exceeds the configured charge voltage |
-| `battery_state_limit` | Rate-map battery state is outside the valid range |
 | `invalid_coefficients` | Propeller coefficient lookup produced non-physical values |
 | `invalid_efficiency` | Computed efficiency is outside the physically expected range |
 

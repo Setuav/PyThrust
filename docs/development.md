@@ -28,7 +28,8 @@ PYTHONPATH=. python examples/rate_map_battery_mission.py
 
 See [Examples](examples.md) for a user-facing walkthrough of each script.
 
-The images under `docs/images/` are maintained by hand.
+`validation/report.py` draws the validation images under `docs/images/`; the others are
+maintained by hand.
 
 ## Documentation Site
 

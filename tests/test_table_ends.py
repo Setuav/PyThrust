@@ -118,3 +118,13 @@ def test_throttle_above_one_is_infeasible():
     assert not point.is_feasible
     assert point.infeasible_reason == "throttle>1"
     assert point.motor_current_a == 0.0
+
+
+def test_a_band_never_gains_thrust_past_its_end():
+    """The last two points of a measurement can be scatter at one advance ratio."""
+    band = [PropellerDataPoint(0.1 * i, 0.10 - 0.02 * i, 0.05 - 0.005 * i) for i in range(6)]
+    scattered = [*band, PropellerDataPoint(0.5001, 0.0004, 0.0251)]
+    table = TablePropeller(0.254, {3000.0: scattered, 6000.0: _band(0.9)})
+    thrust = [table.get_coefficients(3000.0, 0.5 + 0.01 * i)[0] for i in range(1, 40)]
+    assert thrust[0] < 0.0004
+    assert all(after < before for before, after in zip(thrust, thrust[1:]))
