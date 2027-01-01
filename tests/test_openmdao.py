@@ -103,3 +103,26 @@ def test_partials_follow_the_solver(propeller, throttle):
     prob.run_model()
     slope = prob.compute_totals(of=['rpm'], wrt=['throttle'])['rpm', 'throttle'][0, 0]
     assert slope == pytest.approx((rpm(throttle) - rpm(throttle - 1e-3)) / 1e-3, rel=1e-2)
+
+
+def test_every_input_of_the_motor_and_the_wiring_counts(propeller):
+    values = {
+        'torque_constant_kv_ratio': 1.1,
+        'magnetic_lag_tau': 2e-6,
+        'no_load_current_linear': 1e-3,
+        'no_load_current_quadratic': 1e-6,
+        'resistance_quadratic': 1e-6,
+        'supply_resistance_ohm': 0.01,
+        'controller_current_max_a': 20.0,
+    }
+    prob = om.Problem()
+    prob.model.add_subsystem('prop', PropulsionComponent(propeller=propeller), promotes=['*'])
+    prob.setup()
+    prob.run_model()
+    assert prob.get_val('is_feasible')[0] == 1.0
+    for name, value in values.items():
+        before = prob.get_val('rpm')[0], prob.get_val('is_feasible')[0]
+        prob.set_val(name, value)
+        prob.run_model()
+        assert (prob.get_val('rpm')[0], prob.get_val('is_feasible')[0]) != before, name
+    assert prob.get_val('is_feasible')[0] == 0.0
