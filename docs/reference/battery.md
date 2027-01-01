@@ -465,7 +465,9 @@ $$
 
 and string $s$ carries $I_s = (V_{oc,s} - V)/R_s$. Strings at different states
 of charge share the load unevenly, and at rest the fuller string charges the
-emptier one. Parallel strings must have matching charge and cut-off voltages.
+emptier one. `NetworkPoint.charged_packs` tells which packs take current; how much
+they may take is not part of the model, and packs of a low resistance at different
+states of charge exceed what is safe. Parallel strings must have matching charge and cut-off voltages.
 
 ```python
 from pythrust.battery import BatteryNetwork

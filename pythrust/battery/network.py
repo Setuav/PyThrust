@@ -42,6 +42,15 @@ class NetworkPoint:
     lead_loss_w: float = 0.0
     """Power lost in the packs' own wires; the packs give ``power_w`` and this."""
 
+    @property
+    def charged_packs(self) -> tuple[int, ...]:
+        """Which packs take current, as their places in ``BatteryNetwork.packs``.
+
+        Fuller strings charge emptier ones, at low load above all. How much a pack may
+        take is not part of the model, so such a point can still be feasible.
+        """
+        return tuple(index for index, pack in enumerate(self.packs) if pack.current_a < 0.0)
+
 
 @dataclass(frozen=True)
 class NetworkIntegrationResult:

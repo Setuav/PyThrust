@@ -68,6 +68,8 @@ def test_unequal_parallel_packs_share_current_and_balance_at_rest():
     resting = network.state_at_current(state, 0.0)
     assert resting.packs[0].current_a > 0.0
     assert math.isclose(resting.packs[1].current_a, -resting.packs[0].current_a)
+    assert resting.charged_packs == (1,)
+    assert network.state_at_current(NetworkState.uniform(2), 30.0).charged_packs == ()
 
 
 def test_unequal_parallel_packs_stop_when_the_first_reaches_the_final_soc():
