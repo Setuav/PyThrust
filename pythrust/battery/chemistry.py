@@ -77,6 +77,25 @@ class CellChemistry:
         """Mass of a pack for each of its cells; what it includes is in ``source``."""
         return self.mass_coefficient_g * capacity_ah**self.mass_exponent / 1000.0
 
+    def _start(self, charge_voltage_v: float) -> float:
+        """Depth of discharge at which a cell charged to ``charge_voltage_v`` begins."""
+        if not self.nominal_voltage_v <= charge_voltage_v <= self.max_charge_voltage_v:
+            raise ValueError(
+                f"{self.name} charge voltage {charge_voltage_v:g} V is outside "
+                f"{self.nominal_voltage_v:g} V to {self.max_charge_voltage_v:g} V."
+            )
+        rest_ocv_v = charge_voltage_v - (self.max_charge_voltage_v - self.ocv_v[0])
+        return float(np.interp(rest_ocv_v, self.ocv_v[::-1], self.dod[::-1]))
+
+    def charged_share(self, charge_voltage_v: float) -> float:
+        """Share of its capacity that a cell charged to ``charge_voltage_v`` holds.
+
+        The capacity is that of a cell charged to the chemistry's ``charge_voltage_v``,
+        or to the given voltage where that is higher, as on a high-voltage cell's label.
+        """
+        left = 1.0 - self._start(charge_voltage_v)
+        return min(left / (1.0 - self._start(self.charge_voltage_v)), 1.0)
+
     def usable_curves(self, charge_voltage_v: float) -> UsableCurves:
         """Return the curves of a cell charged to ``charge_voltage_v``.
 
@@ -84,16 +103,10 @@ class CellChemistry:
         the open-circuit voltage is as far below it as the reference cell's is below
         ``max_charge_voltage_v``. It is at least the nominal voltage.
         """
-        if not self.nominal_voltage_v <= charge_voltage_v <= self.max_charge_voltage_v:
-            raise ValueError(
-                f"{self.name} charge voltage {charge_voltage_v:g} V is outside "
-                f"{self.nominal_voltage_v:g} V to {self.max_charge_voltage_v:g} V."
-            )
         dod = np.asarray(self.dod)
         ocv = np.asarray(self.ocv_v)
         ratio = np.asarray(self.resistance_ratio)
-        rest_ocv_v = charge_voltage_v - (self.max_charge_voltage_v - ocv[0])
-        start = float(np.interp(rest_ocv_v, ocv[::-1], dod[::-1]))
+        start = self._start(charge_voltage_v)
 
         full_dod = np.concatenate([[start], dod[dod > start]])
         usable_dod = (full_dod - start) / (1.0 - start)
@@ -143,6 +156,8 @@ class BatteryPack:
 
     ``charge_voltage_v`` is that of a cell, ``cell_resistance_ohm`` the resistance at half
     the usable depth of discharge and ``c_rate`` the continuous discharge rate.
+    ``cell_capacity_ah`` is the capacity on the cell's label; charged to less, it holds
+    ``charged_cell_capacity_ah``.
     """
 
     chemistry: CellChemistry
@@ -162,6 +177,11 @@ class BatteryPack:
     @property
     def capacity_ah(self) -> float:
         return self.cell_capacity_ah * self.parallel
+
+    @cached_property
+    def charged_cell_capacity_ah(self) -> float:
+        """Charge that a cell holds at the pack's charge voltage."""
+        return self.cell_capacity_ah * self.chemistry.charged_share(self.charge_voltage_v)
 
     @property
     def nominal_voltage_v(self) -> float:
@@ -189,7 +209,7 @@ class BatteryPack:
     @property
     def energy_wh(self) -> float:
         """Open-circuit energy from full charge to empty."""
-        return self.curves.mean_ocv_v * self.capacity_ah * self.series
+        return self.curves.mean_ocv_v * self.charged_cell_capacity_ah * self.parallel * self.series
 
     def rate_map(self) -> RateMapBattery:
         """Return the pack as the battery model of the solvers."""
@@ -197,7 +217,7 @@ class BatteryPack:
         return RateMapBattery(
             name=f"{self.chemistry.name} {self.cell_capacity_ah * 1000.0:.0f} mAh cell",
             source=self.chemistry.source,
-            capacity_ah=self.cell_capacity_ah,
+            capacity_ah=self.charged_cell_capacity_ah,
             cutoff_voltage_v=self.chemistry.cutoff_voltage_v,
             charge_voltage_v=self.charge_voltage_v,
             max_current_a=self.c_rate * self.cell_capacity_ah,

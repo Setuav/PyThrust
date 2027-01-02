@@ -388,7 +388,10 @@ capacity grows with it.
 
 `pack(...)` takes `charge_voltage_v`, `cell_resistance_ohm`, `c_rate` and
 `mass_kg` for a pack whose values are known; what is not given follows the table.
-A lower charge voltage starts the discharge further down the same curve.
+A lower charge voltage starts the discharge further down the same curve, and the
+pack then holds only the charge that is left from there: `charged_cell_capacity_ah`
+instead of `cell_capacity_ah`. The capacity to give is the one on the cell's label, for
+the charge voltage in the table or a higher one of the cell.
 
 !!! warning "Typical values"
     These are the values of one cell of each chemistry and, for the LiPo mass, a
