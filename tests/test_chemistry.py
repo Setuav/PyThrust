@@ -1,5 +1,6 @@
 """Tests for the cell chemistries and the packs built from them."""
 
+import numpy as np
 import pytest
 
 from pythrust.battery import CHEMISTRIES, BatteryState, cell_chemistry
@@ -50,6 +51,28 @@ def test_lower_charge_voltage_starts_further_down_the_curve():
     assert standard.ocv_v[-1] == pytest.approx(full.ocv_v[-1])
     assert (standard.dod[0], standard.dod[-1]) == (0.0, 1.0)
     assert standard.mean_ocv_v < full.mean_ocv_v
+
+
+@pytest.mark.parametrize("name", CHEMISTRIES)
+def test_a_pack_charged_to_less_holds_what_is_left_on_the_curve(name):
+    full, less = _pack(name), _pack(name, charge_voltage_v=3.8)
+
+    # The charge between the two starts of the discharge is what the pack lacks.
+    chemistry = full.chemistry
+    rest_drop_v = chemistry.max_charge_voltage_v - chemistry.ocv_v[0]
+    full_dod, less_dod = (
+        np.interp(v - rest_drop_v, chemistry.ocv_v[::-1], chemistry.dod[::-1])
+        for v in (chemistry.charge_voltage_v, 3.8)
+    )
+    left = (1.0 - less_dod) / (1.0 - full_dod)
+    assert left < 0.9
+    assert full.rate_map().capacity_ah == 5.0
+    assert less.rate_map().capacity_ah == pytest.approx(5.0 * left)
+    assert less.energy_wh == pytest.approx(less.curves.mean_ocv_v * 5.0 * left * 6)
+    # The cells themselves are the same.
+    assert less.capacity_ah == full.capacity_ah
+    assert less.mass_kg == full.mass_kg
+    assert less.max_current_a == full.max_current_a
 
 
 @pytest.mark.parametrize("voltage_v", [3.6, 4.4])
