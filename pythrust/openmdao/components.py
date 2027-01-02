@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import openmdao.api as om
 
 from pythrust.battery import FixedVoltageBattery
@@ -43,11 +45,18 @@ class PropulsionComponent(om.ExplicitComponent):
         self.add_input('resistance_ohm', val=0.0258, desc='Motor winding resistance [ohm]')
         self.add_input('no_load_current_a', val=1.3, desc='Motor no-load current [A]')
         self.add_input('current_max_a', val=65.0, desc='Motor maximum current [A]')
+        self.add_input('torque_constant_kv_ratio', val=1.0, desc='Motor torque constant over speed constant')
+        self.add_input('magnetic_lag_tau', val=0.0, desc='Motor magnetic lag [s]')
+        self.add_input('no_load_current_linear', val=0.0, desc='Growth of the no-load current [A*s]')
+        self.add_input('no_load_current_quadratic', val=0.0, desc='Growth of the no-load current [A*s^2]')
+        self.add_input('resistance_quadratic', val=0.0, desc='Growth of the winding resistance [ohm/A^2]')
 
         self.add_input('voltage_v', val=14.8, desc='Battery pack voltage [V]')
         self.add_input('discharge_efficiency', val=1.0, desc='Battery discharge efficiency')
 
         self.add_input('resistance_system_ohm', val=0.03, desc='Lumped system transmission resistance [ohm]')
+        self.add_input('supply_resistance_ohm', val=0.0, desc='Wires from the battery to the controller [ohm]')
+        self.add_input('controller_current_max_a', val=math.inf, desc='Speed controller maximum current [A]')
         self.add_input('diameter_m', val=0.3302, desc='Propeller diameter [m]')
         self.add_input('throttle', val=0.7, desc='Throttle fraction [0, 1]')
 
@@ -75,13 +84,21 @@ class PropulsionComponent(om.ExplicitComponent):
             resistance_ohm=float(inputs['resistance_ohm'][0]),
             no_load_current_a=float(inputs['no_load_current_a'][0]),
             current_max_a=float(inputs['current_max_a'][0]),
+            torque_constant_kv_ratio=float(inputs['torque_constant_kv_ratio'][0]),
+            magnetic_lag_tau=float(inputs['magnetic_lag_tau'][0]),
+            no_load_current_linear=float(inputs['no_load_current_linear'][0]),
+            no_load_current_quadratic=float(inputs['no_load_current_quadratic'][0]),
+            resistance_quadratic=float(inputs['resistance_quadratic'][0]),
         )
         battery = FixedVoltageBattery(
             voltage_v=float(inputs['voltage_v'][0]),
             discharge_efficiency=float(inputs['discharge_efficiency'][0]),
         )
+        controller_max_a = float(inputs['controller_current_max_a'][0])
         system = SystemSpec(
             resistance_ohm=float(inputs['resistance_system_ohm'][0]),
+            max_current_a=controller_max_a if math.isfinite(controller_max_a) else None,
+            supply_resistance_ohm=float(inputs['supply_resistance_ohm'][0]),
         )
         propeller = self.options['propeller'].scaled(float(inputs['diameter_m'][0]))
         return motor, battery, system, propeller
