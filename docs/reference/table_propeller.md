@@ -23,7 +23,7 @@ ct, cp = propeller.get_coefficients(rpm=6000.0, advance_ratio=0.3)
 | `TablePropeller(diameter_m, data_by_rpm)` | Build a table from your own data |
 | `TablePropeller.from_blade_elements(propeller, rho=1.225)` | Table of a [blade-element propeller](blade_element_propeller.md#blade-element-propeller), for many operating points of it |
 | `scaled(diameter_m)` | The propeller at another diameter with its coefficients unchanged: a geometrically similar propeller, without the Reynolds number effects of the size change |
-| `get_coefficients(rpm, advance_ratio)` | Interpolated `Ct` and `Cp`; a band that ends before the others goes on along its last two points; zero past the largest advance ratio of all bands |
+| `get_coefficients(rpm, advance_ratio)` | Interpolated `Ct` and `Cp`; a band that ends before the others goes on along the slope of its end and never rises there; zero past the largest advance ratio of all bands |
 | `thrust_torque(rho, airspeed_mps, rpm)` | Thrust and torque; NaN where the interpolated `Cp` is not positive or `Ct` is negative, as past the table's data |
 | `rpm_levels` | Sorted RPM bands |
 

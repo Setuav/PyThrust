@@ -66,6 +66,8 @@ class PropulsionComponent(om.ExplicitComponent):
 
         # Declare derivatives using finite-difference
         self.declare_partials(of='*', wrt='*', method='fd')
+        # There is no operating point above full throttle, where an optimum often is.
+        self.declare_partials(of='*', wrt='throttle', method='fd', form='backward')
 
     def _get_specs(self, inputs: om.Vector) -> tuple[MotorSpec, FixedVoltageBattery, SystemSpec, TablePropeller]:
         motor = MotorSpec(

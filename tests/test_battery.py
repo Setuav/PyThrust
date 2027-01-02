@@ -817,3 +817,32 @@ def test_rate_map_loads_example_cell_dataset():
     assert battery.capacity_ah == 4.2
     assert point.is_feasible is True
     assert math.isclose(point.cell_current_a, 4.2)
+
+
+def test_rate_map_integrates_at_the_current_limit(rate_map_battery):
+    limit_a = rate_map_battery.max_current_a * rate_map_battery.parallel
+    state = BatteryState(soc=0.9)
+    assert rate_map_battery.state_at_current(state, limit_a).is_feasible
+    result = rate_map_battery.integrate_current(state, limit_a, 10.0)
+    assert result.stop_reason == "duration_complete"
+    beyond = rate_map_battery.integrate_current(state, 1.001 * limit_a, 10.0)
+    assert beyond.stop_reason == "current_limit"
+
+
+def test_rate_map_charging_at_constant_voltage_stops_full():
+    pack = RateMapBattery(
+        name="flat cell",
+        capacity_ah=5.0,
+        cutoff_voltage_v=3.0,
+        charge_voltage_v=4.2,
+        max_current_a=50.0,
+        series=1,
+        parallel=1,
+        dod=[0.0, 1.0],
+        ocv_v=[4.1, 3.5],
+        resistance_ohm=[0.01, 0.01],
+    )
+    result = pack.integrate_voltage(BatteryState(soc=0.9), pack.charge_voltage_v, 7200.0)
+    assert result.stop_reason == "dod_limit"
+    assert result.final_state.soc == pytest.approx(1.0)
+    assert result.consumed_charge_ah == pytest.approx(-0.5, rel=1e-6)

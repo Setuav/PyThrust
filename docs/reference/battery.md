@@ -413,7 +413,7 @@ $$
 For a rate-map battery, `V_pack` depends on current and state:
 
 $$
-V_{applied} = throttle \times V_{pack}(x, I)
+V_{applied} = throttle \times V_{pack}(x, throttle \times I)
 $$
 
 The root equation therefore becomes:
@@ -423,8 +423,10 @@ F(RPM) =
 V_{back}(RPM)
 + I(RPM)R_{motor}
 + I(RPM)R_{system}
-- throttle \times V_{pack}(x, I(RPM))
+- throttle \left(V_{pack}(x, throttle \times I(RPM)) - throttle \times I(RPM) R_{supply}\right)
 $$
+
+where `R_supply` is the resistance of the wires between the battery and the ESC.
 
 This keeps the propeller/motor equilibrium as a one-dimensional root solve
 because current remains a function of RPM through the propeller torque demand.

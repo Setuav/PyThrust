@@ -80,8 +80,26 @@ def test_propulsion_component_runs(propeller):
     assert thrust_val == pytest.approx(op_ref.thrust_n, rel=1e-3)
     assert is_feasible_val == 1.0
 
-    # 3. Check partial derivatives using finite difference
-    partials = prob.check_partials(method='fd', out_stream=None)
-    
-    # Assert derivatives are successfully calculated and non-empty
-    assert len(partials) > 0
+
+@pytest.mark.parametrize("throttle", [0.7, 1.0])
+def test_partials_follow_the_solver(propeller, throttle):
+    def rpm(at):
+        return PropulsionSolver().solve_operating_point(
+            motor=MotorSpec(860.0, 0.0258, 1.3, 200.0),
+            battery=FixedVoltageBattery(voltage_v=14.8),
+            system=SystemSpec(resistance_ohm=0.095),
+            propeller=propeller.scaled(0.3302),
+            rho=1.225,
+            airspeed_mps=0.0,
+            throttle=at,
+        ).rpm
+
+    prob = om.Problem()
+    prob.model.add_subsystem('prop', PropulsionComponent(propeller=propeller), promotes=['*'])
+    prob.setup()
+    prob.set_val('current_max_a', 200.0)
+    prob.set_val('resistance_system_ohm', 0.095)
+    prob.set_val('throttle', throttle)
+    prob.run_model()
+    slope = prob.compute_totals(of=['rpm'], wrt=['throttle'])['rpm', 'throttle'][0, 0]
+    assert slope == pytest.approx((rpm(throttle) - rpm(throttle - 1e-3)) / 1e-3, rel=1e-2)

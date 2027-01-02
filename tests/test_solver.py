@@ -2,7 +2,12 @@ import math
 import pytest
 from pythrust.battery import BatteryState, FixedVoltageBattery, RateMapBattery
 from pythrust.motor import MotorSpec
-from pythrust.propeller import PropellerDataPoint, TablePropeller
+from pythrust.propeller import (
+    BladeElementPropeller,
+    PropellerDataPoint,
+    TablePropeller,
+    generic_blade,
+)
 from pythrust.propulsion.models import (
     SystemSpec
 )
@@ -484,3 +489,29 @@ def test_rate_map_battery_takes_negative_motor_current_in_the_search():
     assert point.torque_nm < 0.0
     assert point.motor_current_a < 0.0
     assert point.infeasible_reason == "invalid_coefficients"
+
+
+def test_solver_brackets_below_the_speed_a_blade_has_no_result_at():
+    """Above the motor's no-load speed this blade's tip is faster than sound."""
+    propeller = BladeElementPropeller(generic_blade(10 * 0.0254, 5 * 0.0254, 2))
+    motor = MotorSpec.from_datasheet(1750.0, 0.04, 1.0, 1000.0)
+    battery = FixedVoltageBattery(voltage_v=16.8)
+    solve = PropulsionSolver().solve_operating_point
+    points = [
+        solve(motor, battery, SystemSpec(), model, 1.225, 0.0, 1.0)
+        for model in (propeller, TablePropeller.from_blade_elements(propeller))
+    ]
+    assert all(point.is_feasible for point in points)
+    # The table is within 3.1 % of the blade elements.
+    assert points[0].thrust_n == pytest.approx(points[1].thrust_n, rel=0.031)
+
+
+def test_a_static_table_has_no_point_in_flight():
+    table = TablePropeller(0.254, {5000.0: [PropellerDataPoint(0.0, 0.1, 0.05)]})
+    motor = MotorSpec(900.0, 0.05, 1.0, 40.0)
+    battery = FixedVoltageBattery(voltage_v=14.8)
+    solve = PropulsionSolver().solve_operating_point
+    assert solve(motor, battery, SystemSpec(), table, 1.225, 0.0, 0.5).is_feasible
+    flying = solve(motor, battery, SystemSpec(), table, 1.225, 5.0, 0.5)
+    assert not flying.is_feasible
+    assert flying.infeasible_reason == "no_bracket"

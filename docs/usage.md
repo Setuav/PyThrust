@@ -18,7 +18,7 @@ The operating-point solver combines five inputs:
 |---|---|---|
 | Motor | [`MotorSpec`](reference/motor.md) | Kv, winding resistance, no-load current, current limit, optional higher-order loss terms |
 | Battery | [`FixedVoltageBattery` or `RateMapBattery`](reference/battery.md) | Fixed pack voltage or state-dependent pack voltage from cell curves |
-| System | [`SystemSpec`](reference/propulsion_solver.md) | Lumped resistance for ESC, battery internal resistance, wiring, and connectors |
+| System | [`SystemSpec`](reference/propulsion_solver.md) | Resistance of the ESC, the wires and the connectors; of a `FixedVoltageBattery` its internal resistance too, which a `RateMapBattery` has in its curves |
 | Propeller | A [`PropellerModel`](reference/propellers.md), such as `TablePropeller` or `BladeElementPropeller` | Thrust and torque at a given density, airspeed and RPM |
 | Flight condition | `rho`, `airspeed_mps`, `throttle` | Air density, freestream speed, and commanded voltage fraction |
 

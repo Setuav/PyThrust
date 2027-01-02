@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 import math
@@ -111,7 +111,7 @@ class PropulsionSolver:
             return v_motor + current_a * system.resistance_ohm - v_applied
 
         rpm_min = max(self.config.rpm_min, 1.0)
-        if airspeed_mps > 0.0 and propeller.diameter_m > 0.0:
+        if airspeed_mps > 0.0 and propeller.diameter_m > 0.0 and propeller.max_advance_ratio > 0.0:
             rpm_min = max(rpm_min, airspeed_mps / (propeller.max_advance_ratio * propeller.diameter_m) * 60.0)
 
         rpm_max = motor.kv_rpm_per_v * self._battery_voltage(battery, 0.0, battery_state) * throttle
@@ -119,9 +119,12 @@ class PropulsionSolver:
 
         g_min = g(rpm_min)
         if not math.isfinite(g_min):
-            rpm_min = self._lowest_valid_rpm(g, rpm_min, rpm_max)
+            rpm_min = self._first_valid_rpm(g, rpm_min, rpm_max)
             g_min = g(rpm_min)
         g_max = g(rpm_max)
+        if not math.isfinite(g_max):
+            rpm_max = self._first_valid_rpm(g, rpm_max, rpm_min)
+            g_max = g(rpm_max)
 
         if not (math.isfinite(g_min) and math.isfinite(g_max)) or g_min * g_max > 0:
             return self._build_infeasible_point(
@@ -174,19 +177,20 @@ class PropulsionSolver:
         )
 
     @staticmethod
-    def _lowest_valid_rpm(g: Callable[[float], float], rpm_low: float, rpm_high: float) -> float:
-        """Return the lowest RPM in ``[rpm_low, rpm_high]`` where ``g`` is finite.
+    def _first_valid_rpm(g: Callable[[float], float], start_rpm: float, end_rpm: float) -> float:
+        """Return the first RPM from ``start_rpm`` towards ``end_rpm`` where ``g`` is finite.
 
         The bracket starts at the propeller model's largest advance ratio, where a
-        table can already be out of data. The model gives a result as the RPM
-        rises, so the search moves the bracket's lower end onto the first RPM
-        with one. ``g(rpm_low)`` is not finite; the method returns ``rpm_high``
-        when no sample is valid.
+        table can already be out of data, and ends above the motor's no-load speed,
+        where the sections of a blade can be faster than their polars allow. The
+        search moves an end of the bracket onto the first RPM with a result.
+        ``g(start_rpm)`` is not finite; the method returns ``end_rpm`` when no
+        sample is valid.
         """
-        samples = [rpm_low + (rpm_high - rpm_low) * index / 32 for index in range(33)]
+        samples = [start_rpm + (end_rpm - start_rpm) * index / 32 for index in range(33)]
         valid = next((index for index, rpm in enumerate(samples) if math.isfinite(g(rpm))), None)
         if valid is None:
-            return rpm_high
+            return end_rpm
         invalid_rpm, valid_rpm = samples[valid - 1], samples[valid]
         for _ in range(40):
             mid = 0.5 * (invalid_rpm + valid_rpm)
@@ -338,28 +342,7 @@ class PropulsionSolver:
             battery_state=battery_state,
             throttle=throttle,
         )
-        return OperatingPoint(
-            rpm=point.rpm,
-            advance_ratio=point.advance_ratio,
-            ct=point.ct,
-            cp=point.cp,
-            thrust_n=point.thrust_n,
-            torque_nm=point.torque_nm,
-            shaft_power_w=point.shaft_power_w,
-            motor_power_w=point.motor_power_w,
-            battery_power_w=point.battery_power_w,
-            motor_current_a=point.motor_current_a,
-            motor_voltage_v=point.motor_voltage_v,
-            is_feasible=False,
-            infeasible_reason=reason,
-            propeller_efficiency=point.propeller_efficiency,
-            motor_efficiency=point.motor_efficiency,
-            system_efficiency=point.system_efficiency,
-            battery_voltage_v=point.battery_voltage_v,
-            battery_current_a=point.battery_current_a,
-            battery_c_rate=point.battery_c_rate,
-            battery_efficiency=point.battery_efficiency,
-        )
+        return replace(point, is_feasible=False, infeasible_reason=reason)
 
     @staticmethod
     def _validate_battery_state(battery: Battery, state: BatteryState | None) -> None:
