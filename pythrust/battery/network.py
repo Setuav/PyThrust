@@ -39,6 +39,17 @@ class NetworkPoint:
     packs: tuple[BatteryPoint, ...]
     is_feasible: bool
     infeasible_reason: Optional[str] = None
+    lead_loss_w: float = 0.0
+    """Power lost in the packs' own wires; the packs give ``power_w`` and this."""
+
+    @property
+    def charged_packs(self) -> tuple[int, ...]:
+        """Which packs take current, as their places in ``BatteryNetwork.packs``.
+
+        Fuller strings charge emptier ones, at low load above all. How much a pack may
+        take is not part of the model, so such a point can still be feasible.
+        """
+        return tuple(index for index, pack in enumerate(self.packs) if pack.current_a < 0.0)
 
 
 @dataclass(frozen=True)
@@ -64,14 +75,25 @@ class BatteryNetwork:
     voltage and resistance follow its own state of charge, so at any instant the
     network is a Thevenin source and the strings share the load current according to
     their open-circuit voltages and resistances.
+
+    ``lead_resistance_ohm`` has the resistance of each pack's own wires, there and
+    back, in ``packs`` order; empty for wires without loss. The network's terminals
+    are behind them, so they carry the pack's whole current.
     """
 
     strings: tuple[tuple[RateMapBattery, ...], ...]
+    lead_resistance_ohm: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
         strings = tuple(tuple(string) for string in self.strings)
         if not strings or any(not string for string in strings):
             raise ValueError("a battery network needs at least one pack in every string")
+        pack_count = sum(len(string) for string in strings)
+        leads = tuple(self.lead_resistance_ohm) or (0.0,) * pack_count
+        if len(leads) != pack_count:
+            raise ValueError(f"got {len(leads)} lead resistances for {pack_count} packs")
+        if any(not math.isfinite(lead) or lead < 0.0 for lead in leads):
+            raise ValueError("lead_resistance_ohm must be finite and non-negative")
         windows = [
             (
                 sum(pack.charge_voltage_v * pack.series for pack in string),
@@ -90,6 +112,7 @@ class BatteryNetwork:
                     f"{charge_v:g}-{cutoff_v:g} V and {other_charge_v:g}-{other_cutoff_v:g} V"
                 )
         object.__setattr__(self, "strings", strings)
+        object.__setattr__(self, "lead_resistance_ohm", leads)
 
     @classmethod
     def single(cls, pack: RateMapBattery) -> "BatteryNetwork":
@@ -218,6 +241,7 @@ class BatteryNetwork:
     def _string_sources(self, state: NetworkState) -> tuple[list[float], list[float]]:
         self._validate_state(state)
         pack_states = iter(state.packs)
+        leads = iter(self.lead_resistance_ohm)
         string_ocv: list[float] = []
         string_resistance: list[float] = []
         for string in self.strings:
@@ -226,7 +250,7 @@ class BatteryNetwork:
             for pack in string:
                 dod = next(pack_states).dod
                 ocv_v += pack.ocv(dod) * pack.series
-                resistance_ohm += pack.resistance(dod) * pack.series / pack.parallel
+                resistance_ohm += pack.resistance(dod) * pack.series / pack.parallel + next(leads)
             string_ocv.append(ocv_v)
             string_resistance.append(resistance_ohm)
         return string_ocv, string_resistance
@@ -264,6 +288,12 @@ class BatteryNetwork:
             packs=tuple(pack_points),
             is_feasible=reason is None,
             infeasible_reason=reason,
+            lead_loss_w=float(
+                sum(
+                    lead * point.current_a**2
+                    for lead, point in zip(self.lead_resistance_ohm, pack_points)
+                )
+            ),
         )
 
     def _validate_state(self, state: NetworkState) -> None:
